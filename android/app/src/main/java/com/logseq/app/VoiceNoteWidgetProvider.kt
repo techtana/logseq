@@ -6,19 +6,23 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 
 /**
  * Home screen widget: one tap opens Logseq's voice note recorder, which keeps
- * dictating into today's journal until it's stopped. Each widget can show
- * motion icons or a GIF beside its mic, picked in VoiceNoteWidgetConfigActivity.
+ * dictating into today's journal until it's stopped. Each widget's look, such
+ * as motion icons or a GIF beside its mic, its colors and its label, is picked
+ * in VoiceNoteWidgetConfigActivity.
  */
 class VoiceNoteWidgetProvider : AppWidgetProvider() {
   companion object {
     const val VOICE_NOTE_URL = "logseq://mobile/go/voice-note"
 
     fun update(context: Context, appWidgetManager: AppWidgetManager, widgetId: Int) {
-      val views = VoiceNoteWidgetViews.build(
+      val views = VoiceNoteWidgetViews.forWidget(
         context,
+        appWidgetManager,
+        widgetId,
         VoiceNoteWidgetStore.style(context, widgetId),
         VoiceNoteWidgetStore.gif(context, widgetId),
         startVoiceNote(context),
@@ -41,6 +45,16 @@ class VoiceNoteWidgetProvider : AppWidgetProvider() {
     appWidgetIds: IntArray
   ) {
     appWidgetIds.forEach { update(context, appWidgetManager, it) }
+  }
+
+  // Resizing the widget changes its sizes, which its layout is made for.
+  override fun onAppWidgetOptionsChanged(
+    context: Context,
+    appWidgetManager: AppWidgetManager,
+    appWidgetId: Int,
+    newOptions: Bundle
+  ) {
+    update(context, appWidgetManager, appWidgetId)
   }
 
   override fun onDeleted(context: Context, appWidgetIds: IntArray) {

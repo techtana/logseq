@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Fills the GIF's box when the widget sizes it; otherwise it's as wide as the
+     frame's shape allows at the box's height, up to twice that height. -->
 <ImageView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/voice_note_motion_gif_frame"
-    android:layout_width="wrap_content"
-    android:layout_height="32dp"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
     android:adjustViewBounds="true"
     android:importantForAccessibility="no"
     android:maxWidth="64dp"

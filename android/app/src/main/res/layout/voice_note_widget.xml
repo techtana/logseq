@@ -1,70 +1,93 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The slots beside the mic hold the widget's motion icons. VoiceNoteWidgetViews
-     replaces their contents with each widget's settings; the sound waves here
-     are what the widget picker and a newly placed widget show. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- VoiceNoteWidgetViews fills in each widget's settings and, on Android 12+,
+     sizes the content for the widget's size. The values here are what the
+     widget picker, a newly placed widget and older Android versions show. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/voice_note_widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/voice_note_widget_background"
     android:contentDescription="@string/voice_note_widget_label"
-    android:gravity="center"
-    android:layoutDirection="ltr"
-    android:orientation="vertical"
-    android:padding="6dp">
+    android:layoutDirection="ltr">
+
+    <!-- The background's shape. A shape without its own size fills the widget;
+         the circle has a size, so it's scaled to fit and stays round. -->
+    <ImageView
+        android:id="@+id/voice_note_widget_background"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter"
+        android:src="@drawable/voice_note_widget_shape_rounded" />
 
     <LinearLayout
+        android:id="@+id/voice_note_widget_content"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="match_parent"
+        android:layout_margin="6dp"
+        android:gravity="center"
+        android:orientation="vertical">
 
+        <!-- The slots beside the mic share the width equally, so the mic stays
+             centered with an icon on one side or none. -->
         <LinearLayout
-            android:id="@+id/voice_note_motion_left"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="end|center_vertical"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <!-- Mirrors the icon so it points away from the mic. -->
-            <FrameLayout
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:id="@+id/voice_note_motion_left"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:scaleX="-1"
-                tools:ignore="UselessParent">
+                android:layout_weight="1"
+                android:gravity="end|center_vertical"
+                android:orientation="horizontal">
 
-                <include layout="@layout/voice_note_motion_waves" />
-            </FrameLayout>
+                <!-- Mirrors the icon so it points away from the mic. -->
+                <FrameLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:scaleX="-1"
+                    tools:ignore="UselessParent">
+
+                    <include
+                        android:id="@+id/voice_note_motion_default_left"
+                        layout="@layout/voice_note_motion_waves" />
+                </FrameLayout>
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/voice_note_widget_mic"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_voice_note_mic" />
+
+            <LinearLayout
+                android:id="@+id/voice_note_motion_right"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="start|center_vertical"
+                android:orientation="horizontal">
+
+                <include
+                    android:id="@+id/voice_note_motion_default_right"
+                    layout="@layout/voice_note_motion_waves" />
+            </LinearLayout>
         </LinearLayout>
 
-        <ImageView
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:importantForAccessibility="no"
-            android:src="@drawable/ic_voice_note_mic" />
-
-        <LinearLayout
-            android:id="@+id/voice_note_motion_right"
-            android:layout_width="0dp"
+        <TextView
+            android:id="@+id/voice_note_widget_label"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="start|center_vertical"
-            android:orientation="horizontal">
-
-            <include layout="@layout/voice_note_motion_waves" />
-        </LinearLayout>
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:importantForAccessibility="no"
+            android:maxLines="1"
+            android:text="@string/voice_note_widget_label"
+            android:textColor="@color/voice_note_widget_white"
+            android:textSize="12sp" />
     </LinearLayout>
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:ellipsize="end"
-        android:importantForAccessibility="no"
-        android:maxLines="1"
-        android:text="@string/voice_note_widget_label"
-        android:textColor="#FFFFFFFF"
-        android:textSize="12sp" />
-</LinearLayout>
+</FrameLayout>

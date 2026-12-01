@@ -74,8 +74,9 @@
      [:div.absolute.inset-0.rounded-full.bg-primary.opacity-20
       {:style {:transform (str "scale(" (if listening? (+ 1 (* 0.35 level)) 1) ")")
                :transition "transform 80ms linear"}}]
+     ;; `!` because the button's own `rounded-md` would win over `rounded-full`.
      (shui/button
-      {:class "relative rounded-full w-16 h-16"
+      {:class "relative !rounded-full w-16 h-16"
        :disabled busy?
        :aria-label (if listening?
                      (t :mobile.voice-note/pause)

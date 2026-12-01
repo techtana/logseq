@@ -5,4 +5,13 @@
     <color name="colorPrimary">#037DBA</color>
     <color name="colorAccent">#6097c7</color>
     <color name="colorPrimaryDark">#0f262e</color>
+
+    <!-- Voice note widget colors -->
+    <color name="voice_note_widget_white">#FFFFFFFF</color>
+    <color name="voice_note_widget_dark">#FF202124</color>
+    <color name="voice_note_widget_light">#FFF1F3F4</color>
+    <!-- Wallpaper colors exist on Android 12+ (values-v31), the only versions
+         that offer them. These are Material's baseline colors. -->
+    <color name="voice_note_widget_wallpaper_icon">#FF0B57D0</color>
+    <color name="voice_note_widget_wallpaper_background">#FFD3E3FD</color>
 </resources>

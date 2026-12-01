@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Plays a chosen GIF as frames; the widget adds one voice_note_motion_gif_frame per frame. -->
+<!-- Plays a chosen GIF as frames; the widget adds one voice_note_motion_gif_frame
+     per frame. On Android 12+ the widget sets this box's size to fit the mic. -->
 <ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/voice_note_motion_gif"
     android:layout_width="wrap_content"
-    android:layout_height="wrap_content"
+    android:layout_height="32dp"
     android:autoStart="true"
     android:importantForAccessibility="no" />
