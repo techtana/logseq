@@ -11,6 +11,7 @@ import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.SizeF
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,11 +19,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.ColorRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -31,14 +35,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,8 +64,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayOutputStream
@@ -72,8 +86,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * Settings for one voice note widget: the motion icon or GIF beside the mic,
- * which sides it's on and which way it points. Opens when the widget is placed
- * and, on Android 12+, from the widget's settings on the home screen.
+ * which sides it's on and which way it points, and the widget's size, colors,
+ * label and background. Opens when the widget is placed and, on Android 12+,
+ * from the widget's settings on the home screen.
  */
 class VoiceNoteWidgetConfigActivity : ComponentActivity() {
   private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
@@ -85,7 +100,8 @@ class VoiceNoteWidgetConfigActivity : ComponentActivity() {
       AppWidgetManager.INVALID_APPWIDGET_ID
     )
     setResult(RESULT_CANCELED, resultIntent())
-    val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider
+    val manager = AppWidgetManager.getInstance(this)
+    val provider = manager.getAppWidgetInfo(widgetId)?.provider
     if (provider != ComponentName(this, VoiceNoteWidgetProvider::class.java)) {
       finish()
       return
@@ -93,12 +109,14 @@ class VoiceNoteWidgetConfigActivity : ComponentActivity() {
 
     val style = VoiceNoteWidgetStore.style(this, widgetId)
     val gif = VoiceNoteWidgetStore.gif(this, widgetId)
+    val size = VoiceNoteWidgetViews.size(manager, widgetId)
     enableEdgeToEdge()
     setContent {
       VoiceNoteWidgetConfigTheme {
         VoiceNoteWidgetConfigScreen(
           initialStyle = style,
           initialGif = gif,
+          widgetSize = size,
           onCancel = ::finish,
           onSave = ::save,
         )
@@ -121,13 +139,15 @@ object VoiceNoteGifDecoder {
   private const val MAX_BYTES = 20 * 1024 * 1024
   private const val MAX_FRAMES = 30
   private const val MIN_FRAME_MS = 60
-  private const val FRAME_HEIGHT_DP = 32
-  private const val MAX_FRAME_HEIGHT_PX = 128
+  // Sharp enough for a large mic on a big widget; RemoteViews sends every frame.
+  private const val FRAME_HEIGHT_DP = 64
+  private const val MAX_FRAME_HEIGHT_PX = 192
 
   /**
    * Samples the GIF every frameMs into at most [MAX_FRAMES] frames, scaled to
-   * fit 32dp high and 64dp wide like the widget's other icons. Returns null
-   * when the file can't be read or isn't a GIF Android can decode.
+   * fit [FRAME_HEIGHT_DP] high and twice that wide, up to
+   * [MAX_FRAME_HEIGHT_PX] high. Returns null when the file can't be read or
+   * isn't a GIF Android can decode.
    */
   // Movie is deprecated, but it's the platform's only GIF decoder that can
   // seek to a point in the animation; AnimatedImageDrawable only plays it.
@@ -219,10 +239,16 @@ private fun VoiceNoteWidgetConfigTheme(content: @Composable () -> Unit) {
   MaterialTheme(colorScheme = colors, content = content)
 }
 
+/** Android 12+ can size and tint the widget's views, so only it offers those settings. */
+private val canSizeAndTint = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+private const val MAX_LABEL_LENGTH = 40
+
 @Composable
 private fun VoiceNoteWidgetConfigScreen(
   initialStyle: VoiceNoteWidgetStyle,
   initialGif: VoiceNoteGif?,
+  widgetSize: SizeF,
   onCancel: () -> Unit,
   onSave: (VoiceNoteWidgetStyle, VoiceNoteGif?) -> Unit,
 ) {
@@ -283,7 +309,7 @@ private fun VoiceNoteWidgetConfigScreen(
         style = MaterialTheme.typography.headlineSmall,
       )
 
-      WidgetPreview(if (needsGif) style.copy(motion = VoiceNoteMotion.NONE) else style, gif)
+      WidgetPreview(if (needsGif) style.copy(motion = VoiceNoteMotion.NONE) else style, gif, widgetSize)
 
       Section(R.string.voice_note_widget_motion) {
         ChoiceRow(
@@ -332,6 +358,70 @@ private fun VoiceNoteWidgetConfigScreen(
             onSelect = { style = style.copy(direction = it) },
           )
         }
+        if (canSizeAndTint) {
+          Section(R.string.voice_note_widget_spacing) {
+            ChoiceRow(
+              choices = VoiceNoteMotionSpacing.entries.map { it to it.label },
+              selected = style.spacing,
+              onSelect = { style = style.copy(spacing = it) },
+            )
+          }
+        }
+      }
+
+      if (canSizeAndTint) {
+        Section(R.string.voice_note_widget_size) {
+          ChoiceRow(
+            choices = VoiceNoteWidgetSize.entries.map { it to it.label },
+            selected = style.size,
+            onSelect = { style = style.copy(size = it) },
+          )
+          Note(stringResource(R.string.voice_note_widget_size_note))
+        }
+        Section(R.string.voice_note_widget_icon_color) {
+          ChoiceRow(
+            choices = VoiceNoteIconColor.entries.map { it to it.label },
+            selected = style.iconColor,
+            onSelect = { style = style.copy(iconColor = it) },
+            swatch = { it.color },
+          )
+          if (style.motion == VoiceNoteMotion.GIF) {
+            Note(stringResource(R.string.voice_note_widget_gif_colors))
+          }
+        }
+      }
+
+      Section(R.string.voice_note_widget_label_title) {
+        OutlinedTextField(
+          value = style.label,
+          onValueChange = { style = style.copy(label = it.take(MAX_LABEL_LENGTH)) },
+          modifier = Modifier.fillMaxWidth(),
+          label = { Text(stringResource(R.string.voice_note_widget_label_field)) },
+          supportingText = { Text(stringResource(R.string.voice_note_widget_label_note)) },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Sentences,
+            imeAction = ImeAction.Done,
+          ),
+        )
+      }
+
+      Section(R.string.voice_note_widget_background) {
+        ChoiceRow(
+          choices = VoiceNoteBackgroundShape.entries.map { it to it.label },
+          selected = style.shape,
+          onSelect = { style = style.copy(shape = it) },
+        )
+      }
+      if (canSizeAndTint && style.shape != VoiceNoteBackgroundShape.NONE) {
+        Section(R.string.voice_note_widget_background_color) {
+          ChoiceRow(
+            choices = VoiceNoteBackgroundColor.entries.map { it to it.label },
+            selected = style.background,
+            onSelect = { style = style.copy(background = it) },
+            swatch = { it.color },
+          )
+        }
       }
     }
   }
@@ -340,26 +430,43 @@ private fun VoiceNoteWidgetConfigScreen(
 private fun animatorsEnabled() =
   Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()
 
-/** The real widget views, so the preview matches the home screen. */
+/** Stands in for the home screen, so both light and dark colors show. */
+private val PREVIEW_BACKDROP = Brush.linearGradient(listOf(Color(0xFF8FA6B2), Color(0xFF33464E)))
+
+/**
+ * The real widget views at the widget's size, so the preview matches the
+ * home screen. A widget wider than the screen is shown smaller.
+ */
 @Composable
-private fun WidgetPreview(style: VoiceNoteWidgetStyle, gif: VoiceNoteGif?) {
-  Box(
+private fun WidgetPreview(style: VoiceNoteWidgetStyle, gif: VoiceNoteGif?, size: SizeF) {
+  BoxWithConstraints(
     modifier = Modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(24.dp))
-      .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-      .padding(vertical = 24.dp),
+      .background(PREVIEW_BACKDROP)
+      .padding(24.dp),
     contentAlignment = Alignment.Center,
   ) {
-    AndroidView(
-      modifier = Modifier.size(width = 168.dp, height = 80.dp),
-      factory = { FrameLayout(it) },
-      update = { container ->
-        container.removeAllViews()
-        val views = VoiceNoteWidgetViews.build(container.context, style, gif, onClick = null)
-        container.addView(views.apply(container.context, container))
-      },
-    )
+    val scale = min(1f, maxWidth.value / size.width)
+    Box(
+      modifier = Modifier.size((size.width * scale).dp, (size.height * scale).dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      AndroidView(
+        modifier = Modifier
+          .requiredSize(size.width.dp, size.height.dp)
+          .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+          },
+        factory = { FrameLayout(it) },
+        update = { container ->
+          container.removeAllViews()
+          val views = VoiceNoteWidgetViews.preview(container.context, style, gif, size)
+          container.addView(views.apply(container.context, container))
+        },
+      )
+    }
   }
 }
 
@@ -371,18 +478,36 @@ private fun Section(@StringRes title: Int, content: @Composable () -> Unit) {
   }
 }
 
+/** One chip per choice; [swatch] gives a color resource to show in each chip. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> ChoiceRow(choices: List<Pair<T, Int>>, selected: T, onSelect: (T) -> Unit) {
+private fun <T> ChoiceRow(
+  choices: List<Pair<T, Int>>,
+  selected: T,
+  onSelect: (T) -> Unit,
+  swatch: ((T) -> Int)? = null,
+) {
   FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     choices.forEach { (value, label) ->
       FilterChip(
         selected = value == selected,
         onClick = { onSelect(value) },
         label = { Text(stringResource(label)) },
+        leadingIcon = swatch?.let { { Swatch(it(value)) } },
       )
     }
   }
+}
+
+@Composable
+private fun Swatch(@ColorRes color: Int) {
+  Box(
+    modifier = Modifier
+      .size(18.dp)
+      .clip(CircleShape)
+      .background(colorResource(color))
+      .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+  )
 }
 
 @Composable

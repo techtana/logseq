@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Voice note widget colors that follow the wallpaper -->
+    <color name="voice_note_widget_wallpaper_icon">@android:color/system_accent1_700</color>
+    <color name="voice_note_widget_wallpaper_background">@android:color/system_accent1_100</color>
+</resources>
