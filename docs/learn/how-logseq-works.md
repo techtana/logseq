@@ -336,7 +336,7 @@ The desktop app can run a small local API server (`src/electron/electron/server.
 
 There are two ways to put notes on the web. **Static export** (`deps/publishing/`) builds a read-only website from a graph. **Page publishing** (`deps/publish/` and the worker's `publish.cljs`) uploads selected pages to a Cloudflare service that serves them.
 
-## 11. Tech stack and how it is built
+## 11. Tech stack, data systems and how they connect
 
 Most of Logseq is written in **ClojureScript**, a dialect of the Lisp-family language Clojure that compiles to JavaScript. If you are new to it, the main thing to know is that code is written as nested lists in parentheses, data is usually immutable (changing it creates a new version instead of editing the old one), and maps with keyword keys such as `{:block/title "Hello"}` are used everywhere.
 
@@ -353,6 +353,75 @@ Most of Logseq is written in **ClojureScript**, a dialect of the Lisp-family lan
 | Cloud | Cloudflare Workers, Durable Objects, D1 and R2 | Sync, the public API and page publishing. |
 | Graph drawing | Pixi | Graph View. |
 | Tooling | pnpm, Gulp, Babashka (`bb`) | Installing packages, copying assets, and running developer tasks. |
+
+### The core dependencies, briefly
+
+These libraries and services appear in almost every part of the code. Each entry says what it is, what Logseq uses it for, and the one idea to keep in mind before you change code that uses it. Exact versions are in `package.json`, `deps.edn` and `resources/package.json`.
+
+**DataScript and Datalog.** DataScript is an in-memory database that stores facts of the form *entity, attribute, value*. The idea to keep in mind: a database value never changes in place. A transaction produces a new database value, so code that kept an older value keeps seeing older data. You read one record with `d/entity`, a shaped tree with `d/pull`, and anything else with a Datalog query, `d/q`. Logseq uses its own fork, pinned in `deps.edn`, and only the DB worker holds the real database.
+
+**Transit.** Transit sends Clojure data, such as keywords, sets, dates and UUIDs, as JSON text without losing the type of each value. Almost every boundary uses it: the UI and the worker, the desktop app and its worker process, Electron's main process and the window, and the transaction data inside sync messages. A value Transit can't encode, such as a function, causes an error when it is sent, far from where it was made.
+
+**Comlink.** Comlink makes a Web Worker look like an object whose methods you can call. The UI wraps the worker in `src/main/frontend/persist_db/browser.cljs`, and the worker exposes its thread API in `src/main/frontend/worker/db_worker.cljs`. Every call crosses a thread boundary, so every call returns a promise.
+
+**Promesa.** Promesa brings promises to ClojureScript. Its `p/let` reads like an ordinary `let` but waits for each promise in turn. Nearly every request to the worker is asynchronous, so you will see `p/let` wherever the UI asks the worker for something.
+
+**React, HSX and rfx.** React draws the screen from data and redraws only what changed. Logseq writes its React components in ClojureScript with HSX (`hsx/defc`), which replaced the older Rum library (`docs/adr/0019-replace-rum-with-hsx.md`). It keeps app-wide screen state with rfx (`docs/adr/0021-rfx-managed-frontend-state.md`). Older discussions and examples may still mention Rum; the code no longer uses it.
+
+**Malli.** Malli describes the expected shape of data as a schema and checks values against it. Logseq uses it to validate the graph's data (`deps/db/src/logseq/db/frontend/malli_schema.cljs`) and every sync message (`deps/db-sync/src/logseq/db_sync/malli_schema.cljs`).
+
+**SQLite: sqlite-wasm and `node:sqlite`.** SQLite is a database engine that keeps a whole database in one file. In the browser and the phone app it runs as WebAssembly (`@sqlite.org/sqlite-wasm`) and keeps its files in OPFS through the "SAH pool" VFS (`src/main/frontend/worker/platform/browser.cljs`). On desktop, the worker process uses the SQLite built into Node.js (`src/main/frontend/worker/platform/node.cljs`). The idea to keep in mind: notes are not queried with SQL. The main database is DataScript's storage, a single key-value table called `kvs`. Hand-written SQL appears mainly in the search index (FTS5 with trigram matching, `src/main/frontend/worker/search.cljs`) and in the sync bookkeeping tables.
+
+**Electron.** Electron builds a desktop app from a web page plus Node.js. Its *main process* owns windows, menus and files (`src/electron/`); each window is a *renderer process* running the same web app as the browser. They talk over IPC: the page calls `window.apis`, defined in `resources/js/preload.js`, and the main process answers on the `main` channel (`src/electron/electron/handler.cljs`). The main process also starts each graph's worker process and runs the local API and MCP server (`src/electron/electron/server.cljs`).
+
+**Cloudflare Workers, Durable Objects, D1 and R2.** The sync server runs on Cloudflare rather than on machines Logseq manages. A Worker is server code that Cloudflare runs on request; Logseq's starts at `deps/db-sync/worker/entry.mjs`. A Durable Object is one named instance with its own private SQLite storage that handles one request at a time. Each synced graph gets one (`SyncDO`), which holds the graph's data and its change log. D1 is Cloudflare's hosted SQLite database, used for accounts, graph membership and keys. R2 is its file storage, used for assets. All four are wired up in `deps/db-sync/worker/wrangler.toml`.
+
+**Amazon Cognito and JWTs.** Sign-in uses Amazon Cognito, Amazon's hosted account service, through the AWS Amplify library in the UI (`src/main/frontend/components/user/login.cljs`). Cognito hands back a JWT: a signed token that says who you are and expires after a while. The worker sends it when it opens the sync connection and refreshes it when needed (`src/main/frontend/worker/sync/auth.cljs`). The sync server checks its signature against Cognito's published keys. Scripts can use a personal access token instead (`docs/adr/0023-db-sync-personal-access-tokens.md`).
+
+**Also used, for specific features:** CodeMirror 5 for code blocks, PDF.js for the PDF viewer, KaTeX for math, Pixi.js with d3-force and graphology for Graph View, mldoc for parsing Markdown and Org-mode text, SCI (Small Clojure Interpreter) for queries and macros that contain code, the FSRS scheduler for flashcards, and Sentry for error reports.
+
+### How the data systems connect
+
+Your notes are kept in a few places, each for a reason. On a device, one engine, the DB worker, is the only thing that reads and writes them; everything else asks it by message. In the cloud, the sync server keeps one copy of each synced graph, a small database of who may open what, and a store for attachments. The two diagrams show what travels between these places and in what form.
+
+```mermaid
+flowchart LR
+  Plugins["Plugins (sandboxed iframes)"] <-->|"postMessage (Postmate)"| UI["App window (UI): React + HSX"]
+  UI <-->|"browser, phone: Comlink + Transit / desktop: HTTP + SSE, Transit"| Worker["DB worker: DataScript in memory"]
+  CLI["Command line"] <-->|"HTTP /v1/invoke, SSE /v1/events"| Worker
+  UI <-->|"IPC, Transit"| Main["Desktop shell: Electron main, local API + MCP server"]
+  Main -.->|"starts and stops"| Worker
+  Worker <-->|"kvs rows, search index rows"| Files[("SQLite files: db, search, client-ops")]
+  Worker <-->|"WebSocket: JSON + Transit"| Sync["Sync server (Cloudflare)"]
+```
+*On one device, only the DB worker touches the SQLite files; everything else reaches the data by message, and the messages carry Transit almost everywhere.*
+
+```mermaid
+flowchart LR
+  Device["Your device: DB worker with its sync client"] <-->|"sign in, gets a JWT"| Cognito["Amazon Cognito"]
+  Device <-->|"WebSocket: JSON + Transit"| SyncW["Sync Worker: checks token and access"]
+  Device -->|"assets: HTTPS PUT"| SyncW
+  SyncW -->|"verifies the JWT with Cognito's keys"| Cognito
+  SyncW -->|"changes for one graph"| DO["Durable Object per graph: own SQLite with kvs, tx_log, sync_meta"]
+  SyncW -->|"access check"| D1[("D1: graphs, users, members, encryption keys, access tokens")]
+  SyncW -->|"asset files"| R2[("R2: images, PDFs, attachments")]
+```
+*In the cloud, each graph's data lives in that graph's own Durable Object; D1 only records who may open what, and R2 only holds attachment files.*
+
+| Data system | What it holds | Who reads and writes it | Reached over |
+|---|---|---|---|
+| DataScript, in memory | The open graph, as facts | The DB worker only | Calls inside the worker |
+| `db.sqlite` | The graph on disk: DataScript's data in the `kvs` table | DB worker | sqlite-wasm in OPFS (browser, phone); `node:sqlite` in the graph's folder under `~/logseq/graphs/` (desktop) |
+| `search/db.sqlite` | The full-text search index (FTS5, trigram) | DB worker | Same as `db.sqlite` |
+| Client-ops database | Changes waiting to be synced, sync bookkeeping and conflicts | The worker's sync client | Same as `db.sqlite` |
+| `search/vector` (desktop) | Numbers describing what each block means, for semantic search | DB worker, with vectors from a local Python embedding service (`src/electron/electron/embedding_server.cljs`) | The zvec library; HTTP to the embedding service |
+| Asset files | Images, PDFs and other attachments | UI and DB worker | `assets/` in the graph folder (desktop); a lightning-fs file system (browser) |
+| Durable Object storage | Each synced graph's data (`kvs`) and change log (`tx_log`) | The graph's `SyncDO` | WebSocket, through the Sync Worker |
+| D1 | Graphs, users, members, encryption keys, access tokens | Sync Worker | Cloudflare binding `DB` |
+| R2 | Synced asset files | Sync Worker | HTTPS `PUT` and `GET` on `/assets/` |
+| Amazon Cognito | User accounts | UI signs in through Amplify; the worker refreshes the token; the server verifies it | HTTPS (OAuth) |
+
+In one sentence: inside a device, messages are Transit text; to the sync server, they are JSON with Transit inside; attachments travel as plain files over HTTPS.
 
 ### Running it locally
 
@@ -395,7 +464,7 @@ A few rules appear again and again in reviews and in `AGENTS.md`. They explain w
 | Expose something to plugins | `src/main/logseq/api.cljs` and `libs/` |
 | Add or change UI text | `src/resources/dicts/en.edn` and `docs/i18n-key-naming.md` |
 
-## 14. Glossary
+## 14. Glossary and acronyms
 
 - **Asset**: a file attached to a note, such as an image or a PDF.
 - **Backlinks (linked references)**: the automatic list on a page of every block that links to it.
@@ -430,6 +499,56 @@ A few rules appear again and again in reviews and in `AGENTS.md`. They explain w
 - **Transaction**: a group of changes that are applied all together or not at all.
 - **UUID**: a long, random, permanent id given to every block, so links keep working when text changes.
 - **Web Worker**: a background thread a browser provides, so heavy work does not freeze the page.
+
+### Acronyms and short names
+
+Every acronym on this page, plus the short names you will meet in folder, file and function names.
+
+| Acronym | Stands for | What it means here |
+|---|---|---|
+| ADR | Architecture Decision Record | A short document recording one design decision and why; Logseq's are in `docs/adr/`. |
+| AES | Advanced Encryption Standard | The cipher that encrypts a graph's content when end-to-end encryption is on. |
+| AI | Artificial intelligence | Here: AI assistants that read or change a graph through MCP or an API. |
+| API | Application programming interface | Calls one program offers another: the plugin API, the desktop local API and the sync server's web API. |
+| AWS | Amazon Web Services | Amazon's cloud; Logseq uses its Cognito sign-in service through the AWS Amplify library. |
+| CLI | Command-line interface | The `logseq` command, built from `cli/`. |
+| CLJS | ClojureScript | The main language; files end in `.cljs`, or `.cljc` when shared with Clojure. |
+| CSS | Cascading Style Sheets | The styling language of web pages; Logseq writes most of it with Tailwind. |
+| D1, R2 | Product names, not abbreviations | Cloudflare's hosted SQLite database (D1) and file storage (R2). |
+| DO | Durable Object | A Cloudflare server object with its own storage; one per synced graph (`SyncDO`). |
+| E2EE | End-to-end encryption | Data is encrypted on your device, so the server can't read it. |
+| EDN | Extensible Data Notation | Clojure's text format for data, used for config (`deps.edn`, `shadow-cljs.edn`) and the translations in `src/resources/dicts/`. |
+| FSRS | Free Spaced Repetition Scheduler | The algorithm that schedules flashcard reviews. |
+| FTS5 | Full-Text Search, version 5 | SQLite's full-text index; the search database uses it with trigram matching. |
+| HSX | A library name | The ClojureScript library for writing React components; it replaced Rum. |
+| HTML, HTTP, HTTPS | HyperText Markup Language; HyperText Transfer Protocol (Secure) | The language of web pages, and the protocol for web requests; HTTPS is the encrypted form. |
+| i18n | Internationalization (18 letters between i and n) | Making the UI translatable; texts live in `src/resources/dicts/`. |
+| IPC | Inter-process communication | Messages between Electron's main process and a window. |
+| JSON | JavaScript Object Notation | The common text format for data; sync messages are JSON. |
+| JWT, JWKS | JSON Web Token; JSON Web Key Set | The signed sign-in token from Cognito, and the published keys that check its signature. |
+| kvs | Key-value store | The single SQLite table where DataScript keeps its data, on devices and in each Durable Object. |
+| ldb | `logseq.db` | The usual short alias for the `logseq.db` namespace in code. |
+| MCP | Model Context Protocol | A standard way for AI assistants to use tools; the desktop app and the sync server both offer it. |
+| OAuth | Open Authorization | The standard flow used to refresh Cognito sign-in tokens. |
+| OPFS | Origin Private File System | The browser's private disk for one site; the worker keeps the SQLite files there. |
+| PAT | Personal access token | A long-lived token a person creates so scripts can use the sync server's API. |
+| PDF | Portable Document Format | Documents you can attach and annotate. |
+| REST | Representational State Transfer | The style of the sync server's web API under `/api/v1`. |
+| RSA | Rivest–Shamir–Adleman | A public-key cipher; each user has an RSA key pair used with encrypted graphs. |
+| RTC | Real-time collaboration | An older name for sync that survives in some names, such as `src/main/frontend/handler/events/rtc.cljs`. |
+| SAH | Sync access handle | The fast OPFS file handle behind sqlite-wasm's "opfs-sahpool" storage. |
+| SCI | Small Clojure Interpreter | Runs small pieces of user-written code in queries and macros. |
+| SDK | Software development kit | The plugin SDK, `@logseq/libs`, in `libs/`. |
+| shui | A library name | Logseq's shared UI component library, in `deps/shui/`. |
+| SQL | Structured Query Language | SQLite's query language; Logseq uses it for search and sync bookkeeping, not for notes. |
+| SSE | Server-sent events | A one-way stream of events over HTTP; the desktop worker process pushes changes to the UI and the CLI with it. |
+| tx | Transaction | A group of changes applied together; also the prefix of sync messages such as `tx/batch`. |
+| UI | User interface | Everything you see and click. |
+| URL | Uniform Resource Locator | A web address. |
+| UUID | Universally unique identifier | The permanent id of every block and page. |
+| VFS | Virtual file system | SQLite's storage layer; the browser uses the OPFS SAH pool VFS. |
+| WAL | Write-ahead log | SQLite writes changes to a log first; the worker folds it back into the database when idle. |
+| WASM | WebAssembly | Compiled code that browsers run fast; how SQLite runs in the browser. |
 
 ## 15. Further reading
 

@@ -129,6 +129,11 @@
     nav.toc { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
     main { padding: 24px 18px 60px; }
   }
+  /* On phones a 960-wide drawing would shrink its labels to a few pixels; keep it readable and let it scroll inside its frame. */
+  @media (max-width: 700px) {
+    figure { overflow-x: auto; }
+    figure svg { min-width: 720px; }
+  }
   @media print {
     nav.toc { display: none; }
     .layout { display: block; }
@@ -152,10 +157,10 @@
     <li><a href="#sync">Sync between devices</a></li>
     <li><a href="#search">Search, queries, Graph View</a></li>
     <li><a href="#extend">Plugins, API, publishing</a></li>
-    <li><a href="#build">Tech stack and building</a></li>
+    <li><a href="#build">Tech stack and data systems</a></li>
     <li><a href="#rules">Ground rules</a></li>
     <li><a href="#start">Where to start</a></li>
-    <li><a href="#glossary">Glossary</a></li>
+    <li><a href="#glossary">Glossary and acronyms</a></li>
     <li><a href="#more">Further reading</a></li>
   </ol>
 </nav>
@@ -814,7 +819,7 @@
 
 <!-- ============================================================ -->
 <section id="build">
-<h2>11. Tech stack and how it is built</h2>
+<h2>11. Tech stack, data systems and how they connect</h2>
 <p>Most of Logseq is written in <strong>ClojureScript</strong>, a dialect of the Lisp-family language Clojure that compiles to JavaScript. If you are new to it, the main thing to know is that code is written as nested lists in parentheses, data is usually immutable (changing it creates a new version instead of editing the old one), and maps with keyword keys such as <code>{:block/title "Hello"}</code> are used everywhere.</p>
 
 <div class="table-wrap">
@@ -835,6 +840,200 @@
   </tbody>
 </table>
 </div>
+
+<h3>The core dependencies, briefly</h3>
+<p>These libraries and services appear in almost every part of the code. Each entry says what it is, what Logseq uses it for, and the one idea to keep in mind before you change code that uses it. Exact versions are in <code>package.json</code>, <code>deps.edn</code> and <code>resources/package.json</code>.</p>
+<dl class="glossary deps">
+  <dt>DataScript and Datalog</dt>
+  <dd>DataScript is an in-memory database that stores facts of the form <em>entity, attribute, value</em>. The idea to keep in mind: a database value never changes in place. A transaction produces a new database value, so code that kept an older value keeps seeing older data. You read one record with <code>d/entity</code>, a shaped tree with <code>d/pull</code>, and anything else with a Datalog query, <code>d/q</code>. Logseq uses its own fork, pinned in <code>deps.edn</code>, and only the DB worker holds the real database.</dd>
+  <dt>Transit</dt>
+  <dd>Transit sends Clojure data, such as keywords, sets, dates and UUIDs, as JSON text without losing the type of each value. Almost every boundary uses it: the UI and the worker, the desktop app and its worker process, Electron's main process and the window, and the transaction data inside sync messages. A value Transit can't encode, such as a function, causes an error when it is sent, far from where it was made.</dd>
+  <dt>Comlink</dt>
+  <dd>Comlink makes a Web Worker look like an object whose methods you can call. The UI wraps the worker in <code>src/main/frontend/persist_db/browser.cljs</code>, and the worker exposes its thread API in <code>src/main/frontend/worker/db_worker.cljs</code>. Every call crosses a thread boundary, so every call returns a promise.</dd>
+  <dt>Promesa</dt>
+  <dd>Promesa brings promises to ClojureScript. Its <code>p/let</code> reads like an ordinary <code>let</code> but waits for each promise in turn. Nearly every request to the worker is asynchronous, so you will see <code>p/let</code> wherever the UI asks the worker for something.</dd>
+  <dt>React, HSX and rfx</dt>
+  <dd>React draws the screen from data and redraws only what changed. Logseq writes its React components in ClojureScript with HSX (<code>hsx/defc</code>), which replaced the older Rum library (<code>docs/adr/0019-replace-rum-with-hsx.md</code>). It keeps app-wide screen state with rfx (<code>docs/adr/0021-rfx-managed-frontend-state.md</code>). Older discussions and examples may still mention Rum; the code no longer uses it.</dd>
+  <dt>Malli</dt>
+  <dd>Malli describes the expected shape of data as a schema and checks values against it. Logseq uses it to validate the graph's data (<code>deps/db/src/logseq/db/frontend/malli_schema.cljs</code>) and every sync message (<code>deps/db-sync/src/logseq/db_sync/malli_schema.cljs</code>).</dd>
+  <dt>SQLite: sqlite-wasm and <code>node:sqlite</code></dt>
+  <dd>SQLite is a database engine that keeps a whole database in one file. In the browser and the phone app it runs as WebAssembly (<code>@sqlite.org/sqlite-wasm</code>) and keeps its files in OPFS through the "SAH pool" VFS (<code>src/main/frontend/worker/platform/browser.cljs</code>). On desktop, the worker process uses the SQLite built into Node.js (<code>src/main/frontend/worker/platform/node.cljs</code>). The idea to keep in mind: notes are not queried with SQL. The main database is DataScript's storage, a single key-value table called <code>kvs</code>. Hand-written SQL appears mainly in the search index (FTS5 with trigram matching, <code>src/main/frontend/worker/search.cljs</code>) and in the sync bookkeeping tables.</dd>
+  <dt>Electron</dt>
+  <dd>Electron builds a desktop app from a web page plus Node.js. Its <em>main process</em> owns windows, menus and files (<code>src/electron/</code>); each window is a <em>renderer process</em> running the same web app as the browser. They talk over IPC: the page calls <code>window.apis</code>, defined in <code>resources/js/preload.js</code>, and the main process answers on the <code>main</code> channel (<code>src/electron/electron/handler.cljs</code>). The main process also starts each graph's worker process and runs the local API and MCP server (<code>src/electron/electron/server.cljs</code>).</dd>
+  <dt>Cloudflare Workers, Durable Objects, D1 and R2</dt>
+  <dd>The sync server runs on Cloudflare rather than on machines Logseq manages. A Worker is server code that Cloudflare runs on request; Logseq's starts at <code>deps/db-sync/worker/entry.mjs</code>. A Durable Object is one named instance with its own private SQLite storage that handles one request at a time. Each synced graph gets one (<code>SyncDO</code>), which holds the graph's data and its change log. D1 is Cloudflare's hosted SQLite database, used for accounts, graph membership and keys. R2 is its file storage, used for assets. All four are wired up in <code>deps/db-sync/worker/wrangler.toml</code>.</dd>
+  <dt>Amazon Cognito and JWTs</dt>
+  <dd>Sign-in uses Amazon Cognito, Amazon's hosted account service, through the AWS Amplify library in the UI (<code>src/main/frontend/components/user/login.cljs</code>). Cognito hands back a JWT: a signed token that says who you are and expires after a while. The worker sends it when it opens the sync connection and refreshes it when needed (<code>src/main/frontend/worker/sync/auth.cljs</code>). The sync server checks its signature against Cognito's published keys. Scripts can use a personal access token instead (<code>docs/adr/0023-db-sync-personal-access-tokens.md</code>).</dd>
+</dl>
+<p><strong>Also used, for specific features:</strong> CodeMirror 5 for code blocks, PDF.js for the PDF viewer, KaTeX for math, Pixi.js with d3-force and graphology for Graph View, mldoc for parsing Markdown and Org-mode text, SCI (Small Clojure Interpreter) for queries and macros that contain code, the FSRS scheduler for flashcards, and Sentry for error reports.</p>
+
+<h3>How the data systems connect</h3>
+<p>Your notes are kept in a few places, each for a reason. On a device, one engine, the DB worker, is the only thing that reads and writes them; everything else asks it by message. In the cloud, the sync server keeps one copy of each synced graph, a small database of who may open what, and a store for attachments. The two diagrams show what travels between these places and in what form.</p>
+
+<figure id="fig-tech-device">
+<svg viewBox="0 0 960 470" role="img" aria-label="Technology map of one device: the DB worker is the only part that touches the SQLite files; the UI, plugins, command line and desktop shell reach it by message.">
+  <title>Technology map of one device</title>
+  <defs>
+    <marker id="mT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+
+  <rect class="ex" x="30" y="20" width="230" height="86" rx="10"/>
+  <text class="h" x="145" y="52" text-anchor="middle">Plugins</text>
+  <text class="s" x="145" y="74" text-anchor="middle">sandboxed iframes</text>
+  <text class="c" x="145" y="94" text-anchor="middle">libs/</text>
+
+  <rect class="ex" x="440" y="20" width="230" height="86" rx="10"/>
+  <text class="h" x="555" y="52" text-anchor="middle">Command line</text>
+  <text class="s" x="555" y="74" text-anchor="middle">graphs on this computer</text>
+  <text class="c" x="555" y="94" text-anchor="middle">cli/</text>
+
+  <rect class="ui" x="30" y="180" width="230" height="120" rx="10"/>
+  <text class="h" x="145" y="212" text-anchor="middle">App window (UI)</text>
+  <text class="s" x="145" y="236" text-anchor="middle">React + HSX,</text>
+  <text class="s" x="145" y="254" text-anchor="middle">screen state in rfx</text>
+  <text class="c" x="145" y="284" text-anchor="middle">src/main/frontend</text>
+
+  <rect class="wk" x="440" y="180" width="230" height="120" rx="10"/>
+  <text class="h" x="555" y="212" text-anchor="middle">DB worker</text>
+  <text class="s" x="555" y="236" text-anchor="middle">DataScript in memory</text>
+  <text class="s" x="555" y="254" text-anchor="middle">a Web Worker, or on desktop</text>
+  <text class="s" x="555" y="271" text-anchor="middle">a db-worker-node process</text>
+
+  <rect class="cl" x="780" y="180" width="160" height="120" rx="10"/>
+  <text class="h" x="860" y="212" text-anchor="middle">Sync server</text>
+  <text class="s" x="860" y="236" text-anchor="middle">on Cloudflare;</text>
+  <text class="s" x="860" y="254" text-anchor="middle">see next diagram</text>
+
+  <rect class="ex" x="30" y="370" width="230" height="90" rx="10"/>
+  <text class="h" x="145" y="400" text-anchor="middle">Desktop shell</text>
+  <text class="s" x="145" y="422" text-anchor="middle">Electron main process,</text>
+  <text class="s" x="145" y="440" text-anchor="middle">local API + MCP server</text>
+
+  <rect class="st" x="440" y="370" width="230" height="90" rx="10"/>
+  <text class="h" x="555" y="400" text-anchor="middle">SQLite files</text>
+  <text class="s" x="555" y="422" text-anchor="middle">db, search, client-ops</text>
+  <text class="s" x="555" y="440" text-anchor="middle">in OPFS, or on disk</text>
+
+  <path class="ar" d="M145 106 L145 177" marker-start="url(#mT)" marker-end="url(#mT)"/>
+  <text class="lbl" x="155" y="138">postMessage</text>
+  <text class="lbl" x="155" y="154">(Postmate)</text>
+
+  <path class="ar" d="M555 106 L555 177" marker-start="url(#mT)" marker-end="url(#mT)"/>
+  <text class="lbl" x="565" y="138">HTTP /v1/invoke,</text>
+  <text class="lbl" x="565" y="154">SSE /v1/events</text>
+
+  <path class="ar" d="M260 240 L437 240" marker-start="url(#mT)" marker-end="url(#mT)"/>
+  <text class="lbl" x="349" y="214" text-anchor="middle">Comlink + Transit</text>
+  <text class="lbl" x="349" y="230" text-anchor="middle">(browser, phone)</text>
+  <text class="lbl" x="349" y="258" text-anchor="middle">HTTP + SSE, Transit</text>
+  <text class="lbl" x="349" y="274" text-anchor="middle">(desktop)</text>
+
+  <path class="ar" d="M670 240 L777 240" marker-start="url(#mT)" marker-end="url(#mT)"/>
+  <text class="lbl" x="724" y="230" text-anchor="middle">WebSocket</text>
+  <text class="lbl" x="724" y="258" text-anchor="middle">JSON + Transit</text>
+
+  <path class="ar" d="M555 300 L555 367" marker-start="url(#mT)" marker-end="url(#mT)"/>
+  <text class="lbl" x="565" y="330">kvs rows,</text>
+  <text class="lbl" x="565" y="346">search index rows</text>
+
+  <path class="ar" d="M145 300 L145 367" marker-start="url(#mT)" marker-end="url(#mT)"/>
+  <text class="lbl" x="155" y="338">IPC, Transit</text>
+
+  <path class="ar" d="M260 400 L400 400 L400 285 L437 285" stroke-dasharray="5 4" marker-end="url(#mT)"/>
+  <text class="lbl" x="270" y="392">starts and stops</text>
+</svg>
+<div class="legend"><span class="l-ui">what people see</span><span class="l-wk">data engine</span><span class="l-st">storage</span><span class="l-cl">cloud</span><span class="l-ex">add-ons, tools and the desktop shell</span></div>
+<figcaption><strong>What to notice:</strong> on one device, only the DB worker touches the SQLite files. Everything else reaches the data by message, and the messages carry Transit almost everywhere. AI assistants reach a desktop graph through the shell's MCP server, which asks the app window, which asks the worker.</figcaption>
+</figure>
+
+<figure id="fig-tech-cloud">
+<svg viewBox="0 0 960 460" role="img" aria-label="Technology map of the sync server: the device signs in with Amazon Cognito, talks to the Sync Worker over a WebSocket, and the Sync Worker uses one Durable Object per graph, D1 for access and keys, and R2 for asset files.">
+  <title>Technology map of the sync server</title>
+  <defs>
+    <marker id="mC" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+
+  <rect class="ex" x="20" y="30" width="210" height="90" rx="10"/>
+  <text class="h" x="125" y="62" text-anchor="middle">Amazon Cognito</text>
+  <text class="s" x="125" y="84" text-anchor="middle">user accounts;</text>
+  <text class="s" x="125" y="102" text-anchor="middle">issues sign-in tokens</text>
+
+  <rect class="wk" x="20" y="200" width="210" height="110" rx="10"/>
+  <text class="h" x="125" y="232" text-anchor="middle">Your device</text>
+  <text class="s" x="125" y="256" text-anchor="middle">DB worker with its</text>
+  <text class="s" x="125" y="273" text-anchor="middle">sync client</text>
+  <text class="c" x="125" y="296" text-anchor="middle">worker/sync/</text>
+
+  <rect class="cl" x="380" y="200" width="210" height="110" rx="10"/>
+  <text class="h" x="485" y="232" text-anchor="middle">Sync Worker</text>
+  <text class="s" x="485" y="256" text-anchor="middle">front door: checks the</text>
+  <text class="s" x="485" y="273" text-anchor="middle">token and access</text>
+  <text class="c" x="485" y="296" text-anchor="middle">deps/db-sync/worker</text>
+
+  <rect class="cl" x="700" y="30" width="240" height="110" rx="10"/>
+  <text class="h" x="820" y="60" text-anchor="middle">Durable Object</text>
+  <text class="s" x="820" y="82" text-anchor="middle">one per graph (SyncDO)</text>
+  <text class="s" x="820" y="100" text-anchor="middle">own SQLite: kvs, tx_log,</text>
+  <text class="s" x="820" y="117" text-anchor="middle">sync_meta</text>
+
+  <rect class="st" x="700" y="200" width="240" height="110" rx="10"/>
+  <text class="h" x="820" y="232" text-anchor="middle">D1 database</text>
+  <text class="s" x="820" y="256" text-anchor="middle">graphs, users, members,</text>
+  <text class="s" x="820" y="273" text-anchor="middle">encryption keys,</text>
+  <text class="s" x="820" y="290" text-anchor="middle">access tokens</text>
+
+  <rect class="st" x="700" y="360" width="240" height="86" rx="10"/>
+  <text class="h" x="820" y="392" text-anchor="middle">R2 bucket</text>
+  <text class="s" x="820" y="414" text-anchor="middle">asset files: images,</text>
+  <text class="s" x="820" y="431" text-anchor="middle">PDFs, attachments</text>
+
+  <path class="ar" d="M125 120 L125 197" marker-start="url(#mC)" marker-end="url(#mC)"/>
+  <text class="lbl" x="137" y="156">sign in;</text>
+  <text class="lbl" x="137" y="172">gets a JWT</text>
+
+  <path class="ar" d="M230 240 L377 240" marker-start="url(#mC)" marker-end="url(#mC)"/>
+  <text class="lbl" x="305" y="214" text-anchor="middle">WebSocket</text>
+  <text class="lbl" x="305" y="230" text-anchor="middle">JSON + Transit</text>
+
+  <path class="ar" d="M230 285 L377 285" marker-end="url(#mC)"/>
+  <text class="lbl" x="305" y="303" text-anchor="middle">assets: HTTPS PUT</text>
+
+  <path class="ar" d="M420 198 L233 107" marker-end="url(#mC)"/>
+  <text class="lbl" x="350" y="134">verifies the JWT</text>
+  <text class="lbl" x="350" y="150">with Cognito's keys</text>
+
+  <path class="ar" d="M590 225 L645 225 L645 85 L697 85" marker-end="url(#mC)"/>
+  <text class="lbl" x="637" y="140" text-anchor="end">changes for</text>
+  <text class="lbl" x="637" y="156" text-anchor="end">one graph</text>
+
+  <path class="ar" d="M590 255 L697 255" marker-end="url(#mC)"/>
+  <text class="lbl" x="644" y="247" text-anchor="middle">access check</text>
+
+  <path class="ar" d="M590 290 L645 290 L645 403 L697 403" marker-end="url(#mC)"/>
+  <text class="lbl" x="653" y="340">asset files</text>
+</svg>
+<div class="legend"><span class="l-wk">your device</span><span class="l-cl">Cloudflare compute</span><span class="l-st">cloud storage</span><span class="l-ex">outside service</span></div>
+<figcaption><strong>What to notice:</strong> in the cloud, each graph's data lives in that graph's own Durable Object. D1 only records who may open what, and R2 only holds attachment files.</figcaption>
+</figure>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Data system</th><th>What it holds</th><th>Who reads and writes it</th><th>Reached over</th></tr></thead>
+  <tbody>
+    <tr><td>DataScript, in memory</td><td>The open graph, as facts</td><td>The DB worker only</td><td>Calls inside the worker</td></tr>
+    <tr><td><code>db.sqlite</code></td><td>The graph on disk: DataScript's data in the <code>kvs</code> table</td><td>DB worker</td><td>sqlite-wasm in OPFS (browser, phone); <code>node:sqlite</code> in the graph's folder under <code>~/logseq/graphs/</code> (desktop)</td></tr>
+    <tr><td><code>search/db.sqlite</code></td><td>The full-text search index (FTS5, trigram)</td><td>DB worker</td><td>Same as <code>db.sqlite</code></td></tr>
+    <tr><td>Client-ops database</td><td>Changes waiting to be synced, sync bookkeeping and conflicts</td><td>The worker's sync client</td><td>Same as <code>db.sqlite</code></td></tr>
+    <tr><td><code>search/vector</code> (desktop)</td><td>Numbers describing what each block means, for semantic search</td><td>DB worker, with vectors from a local Python embedding service (<code>src/electron/electron/embedding_server.cljs</code>)</td><td>The zvec library; HTTP to the embedding service</td></tr>
+    <tr><td>Asset files</td><td>Images, PDFs and other attachments</td><td>UI and DB worker</td><td><code>assets/</code> in the graph folder (desktop); a lightning-fs file system (browser)</td></tr>
+    <tr><td>Durable Object storage</td><td>Each synced graph's data (<code>kvs</code>) and change log (<code>tx_log</code>)</td><td>The graph's <code>SyncDO</code></td><td>WebSocket, through the Sync Worker</td></tr>
+    <tr><td>D1</td><td>Graphs, users, members, encryption keys, access tokens</td><td>Sync Worker</td><td>Cloudflare binding <code>DB</code></td></tr>
+    <tr><td>R2</td><td>Synced asset files</td><td>Sync Worker</td><td>HTTPS <code>PUT</code> and <code>GET</code> on <code>/assets/</code></td></tr>
+    <tr><td>Amazon Cognito</td><td>User accounts</td><td>UI signs in through Amplify; the worker refreshes the token; the server verifies it</td><td>HTTPS (OAuth)</td></tr>
+  </tbody>
+</table>
+</div>
+<p>In one sentence: inside a device, messages are Transit text; to the sync server, they are JSON with Transit inside; attachments travel as plain files over HTTPS.</p>
 
 <h3>Running it locally</h3>
 <p>The full setup is in <code>docs/develop-logseq.md</code>. The short version for the browser app is:</p>
@@ -885,7 +1084,7 @@ pnpm watch</code></pre>
 
 <!-- ============================================================ -->
 <section id="glossary">
-<h2>14. Glossary</h2>
+<h2>14. Glossary and acronyms</h2>
 <dl class="glossary">
   <dt>Asset</dt><dd>A file attached to a note, such as an image or a PDF.</dd>
   <dt>Backlinks (linked references)</dt><dd>The automatic list on a page of every block that links to it.</dd>
@@ -921,6 +1120,58 @@ pnpm watch</code></pre>
   <dt>UUID</dt><dd>A long, random, permanent id given to every block, so links keep working when text changes.</dd>
   <dt>Web Worker</dt><dd>A background thread a browser provides, so heavy work does not freeze the page.</dd>
 </dl>
+<h3>Acronyms and short names</h3>
+<p>Every acronym on this page, plus the short names you will meet in folder, file and function names.</p>
+<div class="table-wrap">
+<table id="acronyms">
+  <thead><tr><th>Acronym</th><th>Stands for</th><th>What it means here</th></tr></thead>
+  <tbody>
+    <tr><td>ADR</td><td>Architecture Decision Record</td><td>A short document recording one design decision and why; Logseq's are in <code>docs/adr/</code>.</td></tr>
+    <tr><td>AES</td><td>Advanced Encryption Standard</td><td>The cipher that encrypts a graph's content when end-to-end encryption is on.</td></tr>
+    <tr><td>AI</td><td>Artificial intelligence</td><td>Here: AI assistants that read or change a graph through MCP or an API.</td></tr>
+    <tr><td>API</td><td>Application programming interface</td><td>Calls one program offers another: the plugin API, the desktop local API and the sync server's web API.</td></tr>
+    <tr><td>AWS</td><td>Amazon Web Services</td><td>Amazon's cloud; Logseq uses its Cognito sign-in service through the AWS Amplify library.</td></tr>
+    <tr><td>CLI</td><td>Command-line interface</td><td>The <code>logseq</code> command, built from <code>cli/</code>.</td></tr>
+    <tr><td>CLJS</td><td>ClojureScript</td><td>The main language; files end in <code>.cljs</code>, or <code>.cljc</code> when shared with Clojure.</td></tr>
+    <tr><td>CSS</td><td>Cascading Style Sheets</td><td>The styling language of web pages; Logseq writes most of it with Tailwind.</td></tr>
+    <tr><td>D1, R2</td><td>Product names, not abbreviations</td><td>Cloudflare's hosted SQLite database (D1) and file storage (R2).</td></tr>
+    <tr><td>DO</td><td>Durable Object</td><td>A Cloudflare server object with its own storage; one per synced graph (<code>SyncDO</code>).</td></tr>
+    <tr><td>E2EE</td><td>End-to-end encryption</td><td>Data is encrypted on your device, so the server can't read it.</td></tr>
+    <tr><td>EDN</td><td>Extensible Data Notation</td><td>Clojure's text format for data, used for config (<code>deps.edn</code>, <code>shadow-cljs.edn</code>) and the translations in <code>src/resources/dicts/</code>.</td></tr>
+    <tr><td>FSRS</td><td>Free Spaced Repetition Scheduler</td><td>The algorithm that schedules flashcard reviews.</td></tr>
+    <tr><td>FTS5</td><td>Full-Text Search, version 5</td><td>SQLite's full-text index; the search database uses it with trigram matching.</td></tr>
+    <tr><td>HSX</td><td>A library name</td><td>The ClojureScript library for writing React components; it replaced Rum.</td></tr>
+    <tr><td>HTML, HTTP, HTTPS</td><td>HyperText Markup Language; HyperText Transfer Protocol (Secure)</td><td>The language of web pages, and the protocol for web requests; HTTPS is the encrypted form.</td></tr>
+    <tr><td>i18n</td><td>Internationalization (18 letters between i and n)</td><td>Making the UI translatable; texts live in <code>src/resources/dicts/</code>.</td></tr>
+    <tr><td>IPC</td><td>Inter-process communication</td><td>Messages between Electron's main process and a window.</td></tr>
+    <tr><td>JSON</td><td>JavaScript Object Notation</td><td>The common text format for data; sync messages are JSON.</td></tr>
+    <tr><td>JWT, JWKS</td><td>JSON Web Token; JSON Web Key Set</td><td>The signed sign-in token from Cognito, and the published keys that check its signature.</td></tr>
+    <tr><td>kvs</td><td>Key-value store</td><td>The single SQLite table where DataScript keeps its data, on devices and in each Durable Object.</td></tr>
+    <tr><td>ldb</td><td><code>logseq.db</code></td><td>The usual short alias for the <code>logseq.db</code> namespace in code.</td></tr>
+    <tr><td>MCP</td><td>Model Context Protocol</td><td>A standard way for AI assistants to use tools; the desktop app and the sync server both offer it.</td></tr>
+    <tr><td>OAuth</td><td>Open Authorization</td><td>The standard flow used to refresh Cognito sign-in tokens.</td></tr>
+    <tr><td>OPFS</td><td>Origin Private File System</td><td>The browser's private disk for one site; the worker keeps the SQLite files there.</td></tr>
+    <tr><td>PAT</td><td>Personal access token</td><td>A long-lived token a person creates so scripts can use the sync server's API.</td></tr>
+    <tr><td>PDF</td><td>Portable Document Format</td><td>Documents you can attach and annotate.</td></tr>
+    <tr><td>REST</td><td>Representational State Transfer</td><td>The style of the sync server's web API under <code>/api/v1</code>.</td></tr>
+    <tr><td>RSA</td><td>Rivest–Shamir–Adleman</td><td>A public-key cipher; each user has an RSA key pair used with encrypted graphs.</td></tr>
+    <tr><td>RTC</td><td>Real-time collaboration</td><td>An older name for sync that survives in some names, such as <code>src/main/frontend/handler/events/rtc.cljs</code>.</td></tr>
+    <tr><td>SAH</td><td>Sync access handle</td><td>The fast OPFS file handle behind sqlite-wasm's "opfs-sahpool" storage.</td></tr>
+    <tr><td>SCI</td><td>Small Clojure Interpreter</td><td>Runs small pieces of user-written code in queries and macros.</td></tr>
+    <tr><td>SDK</td><td>Software development kit</td><td>The plugin SDK, <code>@logseq/libs</code>, in <code>libs/</code>.</td></tr>
+    <tr><td>shui</td><td>A library name</td><td>Logseq's shared UI component library, in <code>deps/shui/</code>.</td></tr>
+    <tr><td>SQL</td><td>Structured Query Language</td><td>SQLite's query language; Logseq uses it for search and sync bookkeeping, not for notes.</td></tr>
+    <tr><td>SSE</td><td>Server-sent events</td><td>A one-way stream of events over HTTP; the desktop worker process pushes changes to the UI and the CLI with it.</td></tr>
+    <tr><td>tx</td><td>Transaction</td><td>A group of changes applied together; also the prefix of sync messages such as <code>tx/batch</code>.</td></tr>
+    <tr><td>UI</td><td>User interface</td><td>Everything you see and click.</td></tr>
+    <tr><td>URL</td><td>Uniform Resource Locator</td><td>A web address.</td></tr>
+    <tr><td>UUID</td><td>Universally unique identifier</td><td>The permanent id of every block and page.</td></tr>
+    <tr><td>VFS</td><td>Virtual file system</td><td>SQLite's storage layer; the browser uses the OPFS SAH pool VFS.</td></tr>
+    <tr><td>WAL</td><td>Write-ahead log</td><td>SQLite writes changes to a log first; the worker folds it back into the database when idle.</td></tr>
+    <tr><td>WASM</td><td>WebAssembly</td><td>Compiled code that browsers run fast; how SQLite runs in the browser.</td></tr>
+  </tbody>
+</table>
+</div>
 </section>
 
 <!-- ============================================================ -->
