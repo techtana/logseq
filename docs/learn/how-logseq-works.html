@@ -296,7 +296,7 @@
 <figure>
 <svg viewBox="0 0 960 510" role="img" aria-labelledby="d1t d1d">
   <title id="d1t">The main parts of Logseq and how they talk</title>
-  <desc id="d1d">You use the UI. Plugins talk to the UI. The UI sends change requests to the DB worker and receives what changed. Command line and AI tools also talk to the worker on desktop. The worker saves to and loads from a SQLite database and syncs with a cloud sync server, which keeps other devices in step.</desc>
+  <desc id="d1d">You use the UI. Plugins and AI tools talk to the UI through its API. The UI sends change requests to the DB worker and receives what changed. On desktop, the command line also talks to the worker. The worker saves to and loads from a SQLite database and syncs with a cloud sync server, which keeps other devices in step.</desc>
   <defs>
     <marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
   </defs>
@@ -307,9 +307,9 @@
   <text class="s" x="70" y="274" text-anchor="middle">search</text>
 
   <rect class="ex" x="170" y="30" width="210" height="80" rx="10"/>
-  <text class="h" x="275" y="60" text-anchor="middle">Plugins</text>
-  <text class="s" x="275" y="81" text-anchor="middle">extra commands, themes,</text>
-  <text class="s" x="275" y="97" text-anchor="middle">panels and widgets</text>
+  <text class="h" x="275" y="60" text-anchor="middle">Plugins &amp; AI tools</text>
+  <text class="s" x="275" y="81" text-anchor="middle">add-ons, and AI assistants</text>
+  <text class="s" x="275" y="97" text-anchor="middle">via the desktop API server</text>
 
   <rect class="ui" x="170" y="170" width="210" height="150" rx="10"/>
   <text class="h" x="275" y="200" text-anchor="middle">The UI</text>
@@ -319,7 +319,7 @@
   <text class="c" x="275" y="300" text-anchor="middle">src/main/frontend</text>
 
   <rect class="ex" x="530" y="30" width="210" height="80" rx="10"/>
-  <text class="h" x="635" y="60" text-anchor="middle">CLI &amp; AI tools</text>
+  <text class="h" x="635" y="60" text-anchor="middle">Command line (CLI)</text>
   <text class="s" x="635" y="81" text-anchor="middle">work with a graph without</text>
   <text class="s" x="635" y="97" text-anchor="middle">the UI (desktop only)</text>
 
@@ -376,7 +376,8 @@
     <tr><td><strong>SQLite database</strong></td><td>Keeps the graph safe on the device between sessions.</td><td>Read and written only by the worker.</td></tr>
     <tr><td><strong>Sync server</strong></td><td>Receives changes from each device, puts them in one order, stores them, and tells the other devices to fetch them.</td><td><code>deps/db-sync/</code> (runs on Cloudflare; a Node.js version exists for self-hosting)</td></tr>
     <tr><td><strong>Plugins</strong></td><td>Third-party add-ons. They run isolated from the app and use a published SDK.</td><td><code>libs/</code> (the SDK), <code>src/main/logseq/api.cljs</code> (what plugins may call)</td></tr>
-    <tr><td><strong>CLI and AI tools</strong></td><td>Let scripts and AI assistants read and change a graph without opening the app window.</td><td><code>cli/</code> (command line), <code>src/electron/electron/mcp_server.cljs</code> (AI tool endpoint on desktop)</td></tr>
+    <tr><td><strong>Command line (CLI)</strong></td><td>Lets scripts read and change a graph without opening the app window, by talking to the worker process directly.</td><td><code>cli/</code></td></tr>
+    <tr><td><strong>AI tools</strong></td><td>Let AI assistants work with the graph open in the desktop app. Their requests go to a local API server, which passes them to the UI, so they follow the same path as plugins.</td><td><code>src/electron/electron/server.cljs</code>, <code>src/electron/electron/mcp_server.cljs</code></td></tr>
   </tbody>
 </table>
 </div>
@@ -469,12 +470,12 @@
   <text class="s" x="832" y="372" text-anchor="middle">the desktop app uses</text>
 </svg>
 <div class="legend"><span class="l-ui">front end</span><span class="l-wk">DB worker</span><span class="l-st">storage</span></div>
-<figcaption><strong>What to notice:</strong> the browser and the phone keep the worker inside the app, while the desktop app and the command line share one separate worker process per graph. That shared process is what lets the CLI and AI tools work on the same graph the desktop app has open.</figcaption>
+<figcaption><strong>What to notice:</strong> the browser and the phone keep the worker inside the app, while the desktop app and the command line share one separate worker process per graph. That shared process is what lets the command line work on the same graph the desktop app has open.</figcaption>
 </figure>
 
 <h3>Why the desktop app uses a separate worker process</h3>
 <p>On desktop, the Electron main process (<code>src/electron/electron/db_worker.cljs</code>) starts a background process called <strong>db-worker-node</strong> for each open graph (<code>src/main/frontend/worker/db_worker_node.cljs</code>). It is a tiny web server that only listens on your own computer (<code>127.0.0.1</code>). The window talks to it over HTTP and receives live updates as a stream of events (<code>src/main/frontend/persist_db/remote.cljs</code>).</p>
-<p>This design has three benefits. The command line and AI tools can use the very same process, so they never fight with the app over the database. The graph keeps running safely if a window reloads. And the data is a normal SQLite file on disk, which can be backed up: the desktop app makes an automatic backup every hour for open graphs and keeps the latest 12.</p>
+<p>This design has three benefits. The command line can use the very same process, so it never fights with the app over the database. The graph keeps running safely if a window reloads. And the data is a normal SQLite file on disk, which can be backed up: the desktop app makes an automatic backup every hour for open graphs and keeps the latest 12.</p>
 
 <div class="callout tip">
   <p class="callout-title">One writer per graph</p>
@@ -805,7 +806,7 @@
 <p>Plugins are add-ons written by other people in JavaScript or TypeScript. They are installed from a marketplace or a folder and run isolated from the app, usually inside a sandboxed frame, so a faulty plugin cannot break the app. They use the <code>@logseq/libs</code> SDK (<code>libs/</code>) to call the app's API, which is defined in <code>src/main/logseq/api.cljs</code> and <code>src/main/logseq/api/</code>. Plugin loading and settings are handled in <code>src/main/frontend/handler/plugin.cljs</code>.</p>
 
 <h3>Desktop API server and AI tools</h3>
-<p>The desktop app can run a small local API server (<code>src/electron/electron/server.cljs</code>) that lets programs on the same computer call the same API plugins use. It also exposes an <strong>MCP</strong> endpoint (<code>src/electron/electron/mcp_server.cljs</code>), the standard way AI assistants connect to tools.</p>
+<p>The desktop app can run a small local API server (<code>src/electron/electron/server.cljs</code>) that lets programs on the same computer call the same API plugins use. It also exposes an <strong>MCP</strong> endpoint (<code>src/electron/electron/mcp_server.cljs</code>), the standard way AI assistants connect to tools. Both pass each call to the app window, which handles it like a plugin's request and sends any change to the worker. So the desktop app must be open for them to work, unlike the command line.</p>
 
 <h3>Publishing</h3>
 <p>There are two ways to put notes on the web. <strong>Static export</strong> (<code>deps/publishing/</code>) builds a read-only website from a graph. <strong>Page publishing</strong> (<code>deps/publish/</code> and the worker's <code>publish.cljs</code>) uploads selected pages to a Cloudflare service that serves them.</p>
@@ -848,7 +849,7 @@ pnpm watch</code></pre>
 <p>A few rules appear again and again in reviews and in <code>AGENTS.md</code>. They explain why some features take more work than they first seem to.</p>
 <ul>
   <li><strong>The worker is the only authority.</strong> The UI must not keep its own "optimistic" copy of the data that it changes before the worker agrees. This is why a new editing feature is usually built as an outliner operation in the worker plus a small UI part, not as UI code alone.</li>
-  <li><strong>One writer per graph.</strong> Two processes must never write the same graph. Features that touch graphs from outside the app, such as the CLI or AI tools, go through the existing worker process.</li>
+  <li><strong>One writer per graph.</strong> Two processes must never write the same graph. Features that touch graphs from outside the app go through the existing worker: the CLI talks to the worker process directly, and AI tools go through the app's API.</li>
   <li><strong>Every change goes through outliner operations.</strong> APIs, the CLI and AI tools must not write raw database facts. This keeps validation, undo and sync rebase working for every source of change.</li>
   <li><strong>Every cached view needs an exact refresh rule.</strong> If a feature adds a new kind of cached list to the screen, it also needs a rule saying which changes refresh it; otherwise the screen will show stale data.</li>
   <li><strong>Fail fast instead of guessing.</strong> Invalid internal state should raise an error, not be hidden by a default value. Old compatibility paths are removed rather than extended.</li>

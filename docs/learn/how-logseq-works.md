@@ -83,10 +83,10 @@ This diagram shows the main parts that are running while you use Logseq, and wha
 ```mermaid
 flowchart LR
   You([You]) --> UI["The UI<br/>src/main/frontend"]
-  Plugins["Plugins"] <-- "API calls" --> UI
+  Plugins["Plugins & AI tools<br/>(AI via the desktop API server)"] <-- "API calls" --> UI
   UI -- "1. please change…" --> Worker["The DB worker<br/>src/main/frontend/worker"]
   Worker -- "2. this changed" --> UI
-  CLI["CLI & AI tools<br/>(desktop only)"] <-- commands --> Worker
+  CLI["Command line (CLI)<br/>(desktop only)"] <-- commands --> Worker
   Worker <-- "save / load" --> DB[("SQLite database<br/>on this device")]
   Worker <-- sync --> Sync["Sync server<br/>deps/db-sync"]
   Sync <--> Other["Your other devices"]
@@ -102,7 +102,8 @@ flowchart LR
 | **SQLite database** | Keeps the graph safe on the device between sessions. | Read and written only by the worker. |
 | **Sync server** | Receives changes from each device, puts them in one order, stores them, and tells the other devices to fetch them. | `deps/db-sync/` (runs on Cloudflare; a Node.js version exists for self-hosting) |
 | **Plugins** | Third-party add-ons. They run isolated from the app and use a published SDK. | `libs/` (the SDK), `src/main/logseq/api.cljs` (what plugins may call) |
-| **CLI and AI tools** | Let scripts and AI assistants read and change a graph without opening the app window. | `cli/` (command line), `src/electron/electron/mcp_server.cljs` (AI tool endpoint on desktop) |
+| **Command line (CLI)** | Lets scripts read and change a graph without opening the app window, by talking to the worker process directly. | `cli/` |
+| **AI tools** | Let AI assistants work with the graph open in the desktop app. Their requests go to a local API server, which passes them to the UI, so they follow the same path as plugins. | `src/electron/electron/server.cljs`, `src/electron/electron/mcp_server.cljs` |
 
 ## 4. Where it runs: web, desktop, phone and command line
 
@@ -123,13 +124,13 @@ flowchart TB
     C1["Commands in a terminal<br/>(OCaml compiled to JS)"] <-- "local HTTP" --> C2["db-worker-node<br/>same as desktop"] <--> C3[("same graph files<br/>as desktop")]
   end
 ```
-*The browser and the phone keep the worker inside the app, while the desktop app and the command line share one separate worker process per graph. That shared process is what lets the CLI and AI tools work on the same graph the desktop app has open.*
+*The browser and the phone keep the worker inside the app, while the desktop app and the command line share one separate worker process per graph. That shared process is what lets the command line work on the same graph the desktop app has open.*
 
 ### Why the desktop app uses a separate worker process
 
 On desktop, the Electron main process (`src/electron/electron/db_worker.cljs`) starts a background process called **db-worker-node** for each open graph (`src/main/frontend/worker/db_worker_node.cljs`). It is a tiny web server that only listens on your own computer (`127.0.0.1`). The window talks to it over HTTP and receives live updates as a stream of events (`src/main/frontend/persist_db/remote.cljs`).
 
-This design has three benefits. The command line and AI tools can use the very same process, so they never fight with the app over the database. The graph keeps running safely if a window reloads. And the data is a normal SQLite file on disk, which can be backed up: the desktop app makes an automatic backup every hour for open graphs and keeps the latest 12.
+This design has three benefits. The command line can use the very same process, so it never fights with the app over the database. The graph keeps running safely if a window reloads. And the data is a normal SQLite file on disk, which can be backed up: the desktop app makes an automatic backup every hour for open graphs and keeps the latest 12.
 
 > **One writer per graph.** A graph must never have two worker processes writing to it at the same time, because they could overwrite each other's changes. To prevent this, a worker first takes a lock: it opens a small SQLite file called `lock.sqlite` and holds a write transaction on it until it shuts down. A second worker cannot take the same lock, so it knows to use the existing one instead. The process start-up and lock logic live in `deps/graph-lifecycle/` and `src/main/logseq/cli/server.cljs`.
 
@@ -329,7 +330,7 @@ Plugins are add-ons written by other people in JavaScript or TypeScript. They ar
 
 ### Desktop API server and AI tools
 
-The desktop app can run a small local API server (`src/electron/electron/server.cljs`) that lets programs on the same computer call the same API plugins use. It also exposes an **MCP** endpoint (`src/electron/electron/mcp_server.cljs`), the standard way AI assistants connect to tools.
+The desktop app can run a small local API server (`src/electron/electron/server.cljs`) that lets programs on the same computer call the same API plugins use. It also exposes an **MCP** endpoint (`src/electron/electron/mcp_server.cljs`), the standard way AI assistants connect to tools. Both pass each call to the app window, which handles it like a plugin's request and sends any change to the worker. So the desktop app must be open for them to work, unlike the command line.
 
 ### Publishing
 
@@ -369,7 +370,7 @@ Then open `http://localhost:3001`. For the desktop app, keep `pnpm watch` runnin
 A few rules appear again and again in reviews and in `AGENTS.md`. They explain why some features take more work than they first seem to.
 
 - **The worker is the only authority.** The UI must not keep its own "optimistic" copy of the data that it changes before the worker agrees. This is why a new editing feature is usually built as an outliner operation in the worker plus a small UI part, not as UI code alone.
-- **One writer per graph.** Two processes must never write the same graph. Features that touch graphs from outside the app, such as the CLI or AI tools, go through the existing worker process.
+- **One writer per graph.** Two processes must never write the same graph. Features that touch graphs from outside the app go through the existing worker: the CLI talks to the worker process directly, and AI tools go through the app's API.
 - **Every change goes through outliner operations.** APIs, the CLI and AI tools must not write raw database facts. This keeps validation, undo and sync rebase working for every source of change.
 - **Every cached view needs an exact refresh rule.** If a feature adds a new kind of cached list to the screen, it also needs a rule saying which changes refresh it; otherwise the screen will show stale data.
 - **Fail fast instead of guessing.** Invalid internal state should raise an error, not be hidden by a default value. Old compatibility paths are removed rather than extended.
