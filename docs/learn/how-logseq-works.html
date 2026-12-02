@@ -1,0 +1,1214 @@
+<!DOCTYPE html>
+<!-- source: how-logseq-works.md — edit that file, then regenerate this one -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Logseq works — a guided tour of the code</title>
+<style>
+  :root {
+    --bg: #fbfbfa; --fg: #1f2328; --muted: #57606a; --border: #d0d7de;
+    --card: #ffffff; --code-bg: #eff2f5; --accent: #2f6fdb; --accent-soft: #e8f0fe;
+    --ui-fill: #e6f0ff; --ui-stroke: #3d74d6;
+    --wk-fill: #efe8ff; --wk-stroke: #7a52cc;
+    --st-fill: #fff3dc; --st-stroke: #c98a14;
+    --cl-fill: #e3f6ec; --cl-stroke: #2e9b5f;
+    --ex-fill: #f1f2f4; --ex-stroke: #8a929c;
+    --arrow: #57606a;
+    --note-bg: #fff8e6; --note-border: #e0b44c;
+    --tip-bg: #eaf6ef; --tip-border: #4fae7b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171b; --fg: #e6e8eb; --muted: #9aa4af; --border: #30363d;
+      --card: #1c1f25; --code-bg: #262a31; --accent: #7aa7ff; --accent-soft: #1d2a44;
+      --ui-fill: #1b2a44; --ui-stroke: #6b9bf0;
+      --wk-fill: #2a2142; --wk-stroke: #a888f0;
+      --st-fill: #3a2c12; --st-stroke: #e0a83a;
+      --cl-fill: #15322a; --cl-stroke: #4cc38a;
+      --ex-fill: #24282e; --ex-stroke: #8a929c;
+      --arrow: #9aa4af;
+      --note-bg: #2e2715; --note-border: #b8902e;
+      --tip-bg: #16291f; --tip-border: #3f9a69;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  .layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); max-width: 1280px; margin: 0 auto; }
+  nav.toc {
+    position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto;
+    padding: 28px 18px 28px 24px; border-right: 1px solid var(--border); font-size: 14px;
+  }
+  nav.toc .toc-title { font-weight: 700; margin-bottom: 10px; }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: toc; }
+  nav.toc li { counter-increment: toc; }
+  nav.toc a {
+    display: block; padding: 5px 8px; border-radius: 6px; color: var(--muted); text-decoration: none;
+  }
+  nav.toc a::before { content: counter(toc) ". "; }
+  nav.toc a:hover { color: var(--fg); background: var(--code-bg); }
+  nav.toc a.active { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  main { padding: 36px 48px 80px; min-width: 0; }
+  main > header, main > section { max-width: 820px; }
+  h1 { font-size: 2.1rem; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 1.55rem; margin: 56px 0 12px; padding-top: 8px; border-top: 1px solid var(--border); }
+  h3 { font-size: 1.15rem; margin: 32px 0 8px; }
+  p, li { max-width: 65ch; }
+  a { color: var(--accent); }
+  .lede { font-size: 1.12rem; color: var(--muted); margin-top: 0; }
+  .meta { font-size: 0.9rem; color: var(--muted); }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.86em;
+    background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere;
+  }
+  pre { background: var(--code-bg); padding: 12px 16px; border-radius: 8px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  figure {
+    margin: 24px 0 28px; padding: 18px; background: var(--card);
+    border: 1px solid var(--border); border-radius: 12px; max-width: 980px;
+  }
+  figure svg { width: 100%; height: auto; display: block; }
+  figcaption { margin-top: 12px; font-size: 0.92rem; color: var(--muted); max-width: 80ch; }
+  figcaption strong { color: var(--fg); }
+  .callout { border-left: 4px solid var(--note-border); background: var(--note-bg); padding: 12px 16px; border-radius: 6px; margin: 20px 0; max-width: 65ch; }
+  .callout.tip { border-color: var(--tip-border); background: var(--tip-bg); }
+  .callout p { margin: 6px 0; }
+  .callout-title { font-weight: 700; }
+  table { border-collapse: collapse; width: 100%; margin: 16px 0 24px; font-size: 0.94rem; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th { background: var(--code-bg); font-weight: 600; }
+  .table-wrap { overflow-x: auto; max-width: 980px; }
+  dl.glossary dt { font-weight: 700; margin-top: 14px; }
+  dl.glossary dd { margin: 2px 0 0 0; max-width: 65ch; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.88rem; color: var(--muted); margin-top: 10px; }
+  .legend span::before {
+    content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px;
+    margin-right: 6px; vertical-align: -1px; border: 1.5px solid;
+  }
+  .legend .l-ui::before { background: var(--ui-fill); border-color: var(--ui-stroke); }
+  .legend .l-wk::before { background: var(--wk-fill); border-color: var(--wk-stroke); }
+  .legend .l-st::before { background: var(--st-fill); border-color: var(--st-stroke); }
+  .legend .l-cl::before { background: var(--cl-fill); border-color: var(--cl-stroke); }
+  .legend .l-ex::before { background: var(--ex-fill); border-color: var(--ex-stroke); }
+  .roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 18px 0; max-width: 820px; }
+  .role { border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; background: var(--card); }
+  .role h4 { margin: 0 0 4px; }
+  .role p { margin: 0; font-size: 0.94rem; }
+
+  /* SVG diagram styles: they use the same colour variables, so diagrams follow light/dark mode. */
+  svg text { fill: var(--fg); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  svg .h { font-size: 15px; font-weight: 600; }
+  svg .b { font-size: 13px; }
+  svg .s { font-size: 12.5px; fill: var(--muted); }
+  svg .k { font-size: 11px; fill: var(--muted); letter-spacing: 0.08em; }
+  svg .c { font-size: 11.5px; fill: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  svg .lbl { font-size: 12px; fill: var(--muted); }
+  svg .num { font-size: 13px; font-weight: 700; fill: var(--bg); }
+  svg .link { fill: var(--accent); text-decoration: underline; }
+  svg .ui { fill: var(--ui-fill); stroke: var(--ui-stroke); stroke-width: 1.5; }
+  svg .wk { fill: var(--wk-fill); stroke: var(--wk-stroke); stroke-width: 1.5; }
+  svg .st { fill: var(--st-fill); stroke: var(--st-stroke); stroke-width: 1.5; }
+  svg .cl { fill: var(--cl-fill); stroke: var(--cl-stroke); stroke-width: 1.5; }
+  svg .ex { fill: var(--ex-fill); stroke: var(--ex-stroke); stroke-width: 1.5; }
+  svg .card { fill: var(--card); stroke: var(--border); stroke-width: 1.5; }
+  svg .lane-ui { fill: var(--ui-fill); fill-opacity: 0.35; stroke: none; }
+  svg .lane-wk { fill: var(--wk-fill); fill-opacity: 0.45; stroke: none; }
+  svg .group { fill: var(--cl-fill); fill-opacity: 0.3; stroke: var(--cl-stroke); stroke-width: 1.5; stroke-dasharray: 6 5; }
+  svg .ar { stroke: var(--arrow); stroke-width: 1.6; fill: none; }
+  svg .mk { fill: var(--arrow); }
+  svg .dot { fill: var(--fg); }
+  svg .badge { fill: var(--accent); }
+  svg .rule { stroke: var(--border); stroke-width: 1; }
+
+  @media (max-width: 900px) {
+    .layout { display: block; }
+    nav.toc { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+    main { padding: 24px 18px 60px; }
+  }
+  /* On phones a 960-wide drawing would shrink its labels to a few pixels; keep it readable and let it scroll inside its frame. */
+  @media (max-width: 700px) {
+    figure { overflow-x: auto; }
+    figure svg { min-width: 720px; }
+  }
+  @media print {
+    nav.toc { display: none; }
+    .layout { display: block; }
+    figure { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav class="toc" aria-label="Table of contents">
+  <div class="toc-title">On this page</div>
+  <ol>
+    <li><a href="#what">What Logseq is</a></li>
+    <li><a href="#ideas">Five ideas behind the code</a></li>
+    <li><a href="#big-picture">The big picture</a></li>
+    <li><a href="#platforms">Where it runs</a></li>
+    <li><a href="#repo">A tour of the repository</a></li>
+    <li><a href="#edit">Following one edit</a></li>
+    <li><a href="#storage">Where data lives</a></li>
+    <li><a href="#sync">Sync between devices</a></li>
+    <li><a href="#search">Search, queries, Graph View</a></li>
+    <li><a href="#extend">Plugins, API, publishing</a></li>
+    <li><a href="#build">Tech stack and data systems</a></li>
+    <li><a href="#rules">Ground rules</a></li>
+    <li><a href="#start">Where to start</a></li>
+    <li><a href="#glossary">Glossary and acronyms</a></li>
+    <li><a href="#more">Further reading</a></li>
+  </ol>
+</nav>
+
+<main>
+<header>
+  <h1>How Logseq works</h1>
+  <p class="lede">A guided tour of the Logseq code for developers and product owners who are new to it. It explains what the main parts are, what each one is for, and how they work together.</p>
+  <p class="meta">Checked against the code on <time datetime="2026-12-01">2026-12-01</time> (commit <code>2963162</code>). This page is generated from <code>docs/learn/how-logseq-works.md</code>; edit that file, not this one. The source code and its tests are always the final word; this page explains their shape so that the code is easier to read.</p>
+
+  <div class="roles">
+    <div class="role">
+      <h4>If you are a product owner</h4>
+      <p>Read sections 1 to 4 and 8. You can skip the file paths. Section 12 explains which rules shape what is easy or hard to build.</p>
+    </div>
+    <div class="role">
+      <h4>If you are a developer</h4>
+      <p>Read everything in order. File paths in <code>grey boxes</code> tell you where to look. Section 13 lists the first files to open for common tasks.</p>
+    </div>
+  </div>
+</header>
+
+<!-- ============================================================ -->
+<section id="what">
+<h2>1. What Logseq is</h2>
+
+<p>Logseq is an app for writing notes and connecting ideas. People write in <strong>outlines</strong>: every line is a <strong>block</strong>, a block can have child blocks indented under it, and blocks live on <strong>pages</strong>. Every day gets its own <strong>journal</strong> page, so the quickest way to write something down is to open today's journal and type.</p>
+
+<p>What makes Logseq different from a plain text editor is linking. When you write <code>[[Alice]]</code> or <code>#Project</code> inside a block, that block becomes connected to the page <em>Alice</em> or the tag <em>Project</em>. Links work in both directions: the <em>Alice</em> page automatically lists every block that mentions Alice. These automatic lists are called <strong>backlinks</strong> or <strong>linked references</strong>.</p>
+
+<p>Blocks can also carry <strong>properties</strong>, which are named fields such as <em>status</em> or <em>deadline</em>, and <strong>tags</strong>, which work like types. For example, a block tagged <code>#Task</code> gets task fields such as status and priority. <strong>Queries</strong> collect every block that matches some conditions, and <strong>Graph View</strong> draws all the links as a network you can explore.</p>
+
+<p>A whole collection of notes is called a <strong>graph</strong>. You can think of a graph as one notebook. A person can have several graphs, sync them between their devices, extend the app with <strong>plugins</strong>, publish pages as a website, and, on desktop, work with a graph from a command line or from AI tools.</p>
+
+<div class="callout">
+  <p class="callout-title">File graphs and DB graphs</p>
+  <p>Older versions of Logseq stored each page as a Markdown text file in a folder. This code is built around <strong>DB graphs</strong>: each graph is a database. Old Markdown graphs can still be imported (the importer lives in <code>deps/graph-parser</code>), and an optional <strong>Markdown mirror</strong> can write a readable Markdown copy of a DB graph (<code>src/main/frontend/worker/markdown_mirror.cljs</code>). Some older documents and code comments still talk about files; when they do, they usually mean the old model.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ideas">
+<h2>2. Five ideas behind the code</h2>
+<p>Most of the code makes sense once you know five ideas. Each one is explained in more depth in a later section.</p>
+
+<h3>Idea 1: everything is a block</h3>
+<p>Inside the database there is no separate "page table" or "tag table". A page is a block that has a title. A tag is a page that acts as a <strong>class</strong>, which means it can define which properties its members have. A property is also a stored record with a name and a type. Because they are all the same kind of record, one set of tools can store, link, search and sync all of them.</p>
+
+<p>A block does not contain its children the way a folder contains files. Instead, every block stores <em>who its parent is</em> and <em>where it sits among its siblings</em>. The outline you see is rebuilt from those two facts. This makes moving a block cheap: you change its parent and its position, and nothing else.</p>
+
+<figure>
+<svg viewBox="0 0 1000 390" role="img" aria-labelledby="d2t d2d">
+  <title id="d2t">A page as you see it and as it is stored</title>
+  <desc id="d2d">On the left, a page called Project Apollo with a tag, a status property and nested bullet points. On the right, the same page stored as separate linked records: page, blocks, a tag and another page, connected by parent, tags and refs links.</desc>
+  <defs>
+    <marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <!-- left: what you see -->
+  <rect class="card" x="20" y="20" width="420" height="350" rx="12"/>
+  <text x="44" y="64" style="font-size:22px;font-weight:700">Project Apollo</text>
+  <rect class="ui" x="44" y="78" width="80" height="24" rx="12"/>
+  <text class="b" x="84" y="95" text-anchor="middle">#Project</text>
+  <text class="s" x="44" y="134">status</text>
+  <text class="b" x="104" y="134">In progress</text>
+  <line class="rule" x1="44" y1="150" x2="416" y2="150"/>
+  <circle class="dot" cx="52" cy="181" r="3.5"/>
+  <text class="b" x="66" y="186" style="font-size:15px">Kickoff meeting with <tspan class="link">Alice</tspan></text>
+  <circle class="dot" cx="82" cy="220" r="3.5"/>
+  <text class="b" x="96" y="225" style="font-size:15px">Agreed on launch date</text>
+  <circle class="dot" cx="82" cy="258" r="3.5"/>
+  <text class="b" x="96" y="263" style="font-size:15px">Budget approved</text>
+  <circle class="dot" cx="52" cy="297" r="3.5"/>
+  <text class="b" x="66" y="302" style="font-size:15px">Next steps</text>
+  <text class="s" x="44" y="352">What you see on the page</text>
+
+  <!-- middle arrow -->
+  <path class="ar" d="M452 200 L556 200" marker-end="url(#m2)"/>
+  <text class="lbl" x="504" y="190" text-anchor="middle">stored as</text>
+  <text class="lbl" x="504" y="220" text-anchor="middle">linked records</text>
+
+  <!-- right: stored records -->
+  <rect class="ui" x="580" y="30" width="200" height="90" rx="10"/>
+  <text class="k" x="680" y="52" text-anchor="middle">PAGE</text>
+  <text class="h" x="680" y="76" text-anchor="middle">Project Apollo</text>
+  <text class="s" x="680" y="100" text-anchor="middle">status: In progress</text>
+
+  <rect class="wk" x="840" y="30" width="145" height="90" rx="10"/>
+  <text class="k" x="912" y="52" text-anchor="middle">TAG (A CLASS)</text>
+  <text class="h" x="912" y="76" text-anchor="middle">Project</text>
+  <text class="s" x="912" y="100" text-anchor="middle">defines fields</text>
+
+  <rect class="ex" x="580" y="165" width="200" height="75" rx="10"/>
+  <text class="k" x="680" y="188" text-anchor="middle">BLOCK</text>
+  <text class="b" x="680" y="214" text-anchor="middle">Kickoff meeting with Alice</text>
+
+  <rect class="ui" x="840" y="165" width="145" height="75" rx="10"/>
+  <text class="k" x="912" y="188" text-anchor="middle">PAGE</text>
+  <text class="h" x="912" y="214" text-anchor="middle">Alice</text>
+
+  <rect class="ex" x="580" y="290" width="200" height="75" rx="10"/>
+  <text class="k" x="680" y="313" text-anchor="middle">BLOCK</text>
+  <text class="b" x="680" y="339" text-anchor="middle">Agreed on launch date</text>
+
+  <path class="ar" d="M680 165 L680 123" marker-end="url(#m2)"/>
+  <text class="lbl" x="690" y="149">parent</text>
+  <path class="ar" d="M680 290 L680 243" marker-end="url(#m2)"/>
+  <text class="lbl" x="690" y="272">parent</text>
+  <path class="ar" d="M780 75 L837 75" marker-end="url(#m2)"/>
+  <text class="lbl" x="809" y="66" text-anchor="middle">tags</text>
+  <path class="ar" d="M780 202 L837 202" marker-end="url(#m2)"/>
+  <text class="lbl" x="809" y="193" text-anchor="middle">refs</text>
+</svg>
+<figcaption><strong>What to notice:</strong> the nested outline on the left is stored as flat records on the right. Children point up to their parent; links such as <em>tags</em> and <em>refs</em> are stored as pointers to other records. Every record also has a permanent id (a UUID), a position among its siblings, and timestamps. The core fields are defined in <code>deps/db/src/logseq/db/frontend/schema.cljs</code>.</figcaption>
+</figure>
+
+<h3>Idea 2: one owner for the data — the DB worker</h3>
+<p>All reading and writing of a graph happens in one place, called the <strong>DB worker</strong>. The part of the app you see on screen (the UI) never changes the database itself. It asks the worker to make a change and waits to be told what changed.</p>
+
+<p>A restaurant is a helpful picture. The UI is the dining room: it takes orders and serves plates. The worker is the kitchen: it is the only place where food is actually prepared. The database is the pantry, and only the kitchen goes into it. The picture stops working in one way: in Logseq the "kitchen" also tells every "dining room" exactly which plates changed, so a second window or a second device stays up to date without asking.</p>
+
+<h3>Idea 3: changes are described as operations</h3>
+<p>The UI does not send "set field X of record 42 to Y". It sends a small, meaningful request called an <strong>outliner operation</strong>, such as <code>:save-block</code>, <code>:insert-blocks</code>, <code>:move-blocks</code>, <code>:indent-outdent-blocks</code>, <code>:delete-blocks</code>, <code>:set-block-property</code>, <code>:create-page</code> or <code>:rename-page</code>. The full list and the rules for each are in <code>deps/outliner/src/logseq/outliner/op.cljs</code>.</p>
+
+<p>Using operations means the same rules apply no matter who asks for the change: the editor, a keyboard shortcut, a plugin, the command line, an AI tool or undo. It also helps sync, because when two devices change the same graph, the app can replay what each person <em>meant</em> rather than patching raw data.</p>
+
+<h3>Idea 4: the screen only redraws what changed</h3>
+<p>After the worker applies a change, it works out exactly which blocks and which lists were affected and sends the UI a compact summary called a <strong>render delta</strong>. The UI keeps a small cache of what it is showing, applies the delta, and redraws only the blocks whose data actually changed. This is why typing stays fast even on a large page.</p>
+
+<h3>Idea 5: the same engine on every platform</h3>
+<p>The worker code is the same on the web, on desktop, on phones and behind the command line. What differs is the <em>platform adapter</em>: a small layer that tells the worker how to reach storage, the network, encryption and timers on that platform (<code>src/main/frontend/worker/platform.cljs</code>, with <code>platform/browser.cljs</code> and <code>platform/node.cljs</code>). Business logic asks the adapter instead of checking "am I in a browser?" all over the code.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="big-picture">
+<h2>3. The big picture</h2>
+<p>This diagram shows the main parts that are running while you use Logseq, and what travels between them.</p>
+
+<figure>
+<svg viewBox="0 0 960 510" role="img" aria-labelledby="d1t d1d">
+  <title id="d1t">The main parts of Logseq and how they talk</title>
+  <desc id="d1d">You use the UI. Plugins and AI tools talk to the UI through its API. The UI sends change requests to the DB worker and receives what changed. On desktop, the command line also talks to the worker. The worker saves to and loads from a SQLite database and syncs with a cloud sync server, which keeps other devices in step.</desc>
+  <defs>
+    <marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+
+  <rect class="ex" x="20" y="205" width="100" height="80" rx="10"/>
+  <text class="h" x="70" y="238" text-anchor="middle">You</text>
+  <text class="s" x="70" y="258" text-anchor="middle">click, type,</text>
+  <text class="s" x="70" y="274" text-anchor="middle">search</text>
+
+  <rect class="ex" x="170" y="30" width="210" height="80" rx="10"/>
+  <text class="h" x="275" y="60" text-anchor="middle">Plugins &amp; AI tools</text>
+  <text class="s" x="275" y="81" text-anchor="middle">add-ons, and AI assistants</text>
+  <text class="s" x="275" y="97" text-anchor="middle">via the desktop API server</text>
+
+  <rect class="ui" x="170" y="170" width="210" height="150" rx="10"/>
+  <text class="h" x="275" y="200" text-anchor="middle">The UI</text>
+  <text class="s" x="275" y="224" text-anchor="middle">what you see and click:</text>
+  <text class="s" x="275" y="242" text-anchor="middle">pages, editor, sidebar,</text>
+  <text class="s" x="275" y="260" text-anchor="middle">search box, settings</text>
+  <text class="c" x="275" y="300" text-anchor="middle">src/main/frontend</text>
+
+  <rect class="ex" x="530" y="30" width="210" height="80" rx="10"/>
+  <text class="h" x="635" y="60" text-anchor="middle">Command line (CLI)</text>
+  <text class="s" x="635" y="81" text-anchor="middle">work with a graph without</text>
+  <text class="s" x="635" y="97" text-anchor="middle">the UI (desktop only)</text>
+
+  <rect class="wk" x="530" y="170" width="210" height="150" rx="10"/>
+  <text class="h" x="635" y="200" text-anchor="middle">The DB worker</text>
+  <text class="s" x="635" y="224" text-anchor="middle">the engine that owns your</text>
+  <text class="s" x="635" y="242" text-anchor="middle">data: applies every change,</text>
+  <text class="s" x="635" y="260" text-anchor="middle">runs search, sync, export</text>
+  <text class="c" x="635" y="300" text-anchor="middle">src/main/frontend/worker</text>
+
+  <rect class="st" x="530" y="400" width="210" height="90" rx="10"/>
+  <text class="h" x="635" y="432" text-anchor="middle">SQLite database</text>
+  <text class="s" x="635" y="454" text-anchor="middle">on this device: a file on</text>
+  <text class="s" x="635" y="471" text-anchor="middle">disk or browser storage</text>
+
+  <rect class="cl" x="810" y="170" width="135" height="150" rx="10"/>
+  <text class="h" x="877" y="200" text-anchor="middle">Sync server</text>
+  <text class="s" x="877" y="224" text-anchor="middle">in the cloud;</text>
+  <text class="s" x="877" y="242" text-anchor="middle">keeps devices</text>
+  <text class="s" x="877" y="260" text-anchor="middle">in step</text>
+  <text class="c" x="877" y="300" text-anchor="middle">deps/db-sync</text>
+
+  <rect class="ui" x="810" y="400" width="135" height="90" rx="10"/>
+  <text class="h" x="877" y="432" text-anchor="middle">Your other</text>
+  <text class="h" x="877" y="452" text-anchor="middle">devices</text>
+  <text class="s" x="877" y="474" text-anchor="middle">phone, laptop…</text>
+
+  <path class="ar" d="M120 245 L167 245" marker-end="url(#m1)"/>
+  <path class="ar" d="M275 110 L275 167" marker-start="url(#m1)" marker-end="url(#m1)"/>
+  <text class="lbl" x="285" y="145">API calls</text>
+  <path class="ar" d="M380 215 L527 215" marker-end="url(#m1)"/>
+  <text class="lbl" x="455" y="205" text-anchor="middle">1. "please change…"</text>
+  <path class="ar" d="M530 275 L383 275" marker-end="url(#m1)"/>
+  <text class="lbl" x="455" y="295" text-anchor="middle">2. "this changed"</text>
+  <path class="ar" d="M635 110 L635 167" marker-start="url(#m1)" marker-end="url(#m1)"/>
+  <text class="lbl" x="645" y="145">commands</text>
+  <path class="ar" d="M635 320 L635 397" marker-start="url(#m1)" marker-end="url(#m1)"/>
+  <text class="lbl" x="645" y="364">save / load</text>
+  <path class="ar" d="M740 245 L807 245" marker-start="url(#m1)" marker-end="url(#m1)"/>
+  <text class="lbl" x="774" y="236" text-anchor="middle">sync</text>
+  <path class="ar" d="M877 320 L877 397" marker-start="url(#m1)" marker-end="url(#m1)"/>
+</svg>
+<div class="legend"><span class="l-ui">what people see</span><span class="l-wk">data engine</span><span class="l-st">storage</span><span class="l-cl">cloud</span><span class="l-ex">people and outside tools</span></div>
+<figcaption><strong>What to notice:</strong> every arrow that changes data goes through the DB worker. The UI, plugins, the command line and the sync server never write to the database directly.</figcaption>
+</figure>
+
+<h3>The parts, one by one</h3>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Part</th><th>What it is for</th><th>Where the code is</th></tr></thead>
+  <tbody>
+    <tr><td><strong>UI</strong></td><td>Shows pages, the editor, sidebars, search and settings, and turns your clicks and keystrokes into requests. It keeps short-lived screen state, such as which block you are editing, in <code>frontend.state</code>.</td><td><code>src/main/frontend/components/</code> (screens and widgets), <code>src/main/frontend/handler/</code> (what happens on each action), <code>src/main/frontend/state.cljs</code></td></tr>
+    <tr><td><strong>DB worker</strong></td><td>Holds the graph in memory, applies every change, saves it, keeps the search index current, runs queries, sync, import, export, undo and redo. It runs in the background so that heavy work never freezes the screen.</td><td><code>src/main/frontend/worker/</code></td></tr>
+    <tr><td><strong>SQLite database</strong></td><td>Keeps the graph safe on the device between sessions.</td><td>Read and written only by the worker.</td></tr>
+    <tr><td><strong>Sync server</strong></td><td>Receives changes from each device, puts them in one order, stores them, and tells the other devices to fetch them.</td><td><code>deps/db-sync/</code> (runs on Cloudflare; a Node.js version exists for self-hosting)</td></tr>
+    <tr><td><strong>Plugins</strong></td><td>Third-party add-ons. They run isolated from the app and use a published SDK.</td><td><code>libs/</code> (the SDK), <code>src/main/logseq/api.cljs</code> (what plugins may call)</td></tr>
+    <tr><td><strong>Command line (CLI)</strong></td><td>Lets scripts read and change a graph without opening the app window, by talking to the worker process directly.</td><td><code>cli/</code></td></tr>
+    <tr><td><strong>AI tools</strong></td><td>Let AI assistants work with the graph open in the desktop app. Their requests go to a local API server, which passes them to the UI, so they follow the same path as plugins.</td><td><code>src/electron/electron/server.cljs</code>, <code>src/electron/electron/mcp_server.cljs</code></td></tr>
+  </tbody>
+</table>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="platforms">
+<h2>4. Where it runs: web, desktop, phone and command line</h2>
+<p>Logseq ships on four kinds of platform. They share the UI code and the worker code, but they place the worker and the database in different spots.</p>
+
+<figure>
+<svg viewBox="0 0 960 400" role="img" aria-labelledby="d3t d3d">
+  <title id="d3t">How each platform places the UI, the worker and the database</title>
+  <desc id="d3d">Four columns. Web browser: UI in a tab, worker as a Web Worker, SQLite in browser storage (OPFS). Desktop app: UI in an Electron window, worker as a separate local server process called db-worker-node, SQLite file on disk. Phone app: UI in a web view wrapped by Capacitor, worker as a Web Worker, SQLite in app storage. Command line: OCaml program compiled to JavaScript, which uses the same db-worker-node and files as desktop.</desc>
+  <defs>
+    <marker id="m3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <text class="h" x="127" y="28" text-anchor="middle">Web browser</text>
+  <text class="h" x="362" y="28" text-anchor="middle">Desktop app</text>
+  <text class="h" x="597" y="28" text-anchor="middle">Phone app</text>
+  <text class="h" x="832" y="28" text-anchor="middle">Command line</text>
+
+  <!-- row 1: UI -->
+  <rect class="ui" x="20" y="45" width="215" height="90" rx="10"/>
+  <text class="b" x="127" y="80" text-anchor="middle">UI in a browser tab</text>
+  <text class="s" x="127" y="104" text-anchor="middle">served as a web app</text>
+  <rect class="ui" x="255" y="45" width="215" height="90" rx="10"/>
+  <text class="b" x="362" y="80" text-anchor="middle">UI in an Electron window</text>
+  <text class="s" x="362" y="100" text-anchor="middle">Electron's main process opens</text>
+  <text class="s" x="362" y="116" text-anchor="middle">windows and starts workers</text>
+  <rect class="ui" x="490" y="45" width="215" height="90" rx="10"/>
+  <text class="b" x="597" y="80" text-anchor="middle">UI in the app's web view</text>
+  <text class="s" x="597" y="100" text-anchor="middle">Capacitor wraps it as an</text>
+  <text class="s" x="597" y="116" text-anchor="middle">iOS and Android app</text>
+  <rect class="ui" x="725" y="45" width="215" height="90" rx="10"/>
+  <text class="b" x="832" y="80" text-anchor="middle">Commands in a terminal</text>
+  <text class="s" x="832" y="100" text-anchor="middle">written in OCaml,</text>
+  <text class="s" x="832" y="116" text-anchor="middle">compiled to JavaScript</text>
+
+  <!-- arrows row1->row2 -->
+  <path class="ar" d="M127 135 L127 172" marker-start="url(#m3)" marker-end="url(#m3)"/>
+  <text class="lbl" x="137" y="158">messages</text>
+  <path class="ar" d="M362 135 L362 172" marker-start="url(#m3)" marker-end="url(#m3)"/>
+  <text class="lbl" x="372" y="158">local HTTP</text>
+  <path class="ar" d="M597 135 L597 172" marker-start="url(#m3)" marker-end="url(#m3)"/>
+  <text class="lbl" x="607" y="158">messages</text>
+  <path class="ar" d="M832 135 L832 172" marker-start="url(#m3)" marker-end="url(#m3)"/>
+  <text class="lbl" x="842" y="158">local HTTP</text>
+
+  <!-- row 2: worker -->
+  <rect class="wk" x="20" y="175" width="215" height="90" rx="10"/>
+  <text class="h" x="127" y="206" text-anchor="middle">Web Worker</text>
+  <text class="s" x="127" y="228" text-anchor="middle">a background thread</text>
+  <text class="s" x="127" y="245" text-anchor="middle">inside the browser</text>
+  <rect class="wk" x="255" y="175" width="215" height="90" rx="10"/>
+  <text class="h" x="362" y="206" text-anchor="middle">db-worker-node</text>
+  <text class="s" x="362" y="228" text-anchor="middle">a small local server process,</text>
+  <text class="s" x="362" y="245" text-anchor="middle">one per open graph</text>
+  <rect class="wk" x="490" y="175" width="215" height="90" rx="10"/>
+  <text class="h" x="597" y="206" text-anchor="middle">Web Worker</text>
+  <text class="s" x="597" y="228" text-anchor="middle">a background thread</text>
+  <text class="s" x="597" y="245" text-anchor="middle">inside the web view</text>
+  <rect class="wk" x="725" y="175" width="215" height="90" rx="10"/>
+  <text class="h" x="832" y="206" text-anchor="middle">db-worker-node</text>
+  <text class="s" x="832" y="228" text-anchor="middle">the same process type</text>
+  <text class="s" x="832" y="245" text-anchor="middle">the desktop app uses</text>
+
+  <!-- arrows row2->row3 -->
+  <path class="ar" d="M127 265 L127 302" marker-start="url(#m3)" marker-end="url(#m3)"/>
+  <path class="ar" d="M362 265 L362 302" marker-start="url(#m3)" marker-end="url(#m3)"/>
+  <path class="ar" d="M597 265 L597 302" marker-start="url(#m3)" marker-end="url(#m3)"/>
+  <path class="ar" d="M832 265 L832 302" marker-start="url(#m3)" marker-end="url(#m3)"/>
+
+  <!-- row 3: storage -->
+  <rect class="st" x="20" y="305" width="215" height="85" rx="10"/>
+  <text class="h" x="127" y="334" text-anchor="middle">SQLite</text>
+  <text class="s" x="127" y="355" text-anchor="middle">in the browser's private</text>
+  <text class="s" x="127" y="372" text-anchor="middle">file storage (OPFS)</text>
+  <rect class="st" x="255" y="305" width="215" height="85" rx="10"/>
+  <text class="h" x="362" y="334" text-anchor="middle">SQLite</text>
+  <text class="s" x="362" y="355" text-anchor="middle">a real file on disk under</text>
+  <text class="c" x="362" y="373" text-anchor="middle">~/logseq/graphs/</text>
+  <rect class="st" x="490" y="305" width="215" height="85" rx="10"/>
+  <text class="h" x="597" y="334" text-anchor="middle">SQLite</text>
+  <text class="s" x="597" y="355" text-anchor="middle">in the app's private</text>
+  <text class="s" x="597" y="372" text-anchor="middle">file storage (OPFS)</text>
+  <rect class="st" x="725" y="305" width="215" height="85" rx="10"/>
+  <text class="h" x="832" y="334" text-anchor="middle">SQLite</text>
+  <text class="s" x="832" y="355" text-anchor="middle">the same graph files</text>
+  <text class="s" x="832" y="372" text-anchor="middle">the desktop app uses</text>
+</svg>
+<div class="legend"><span class="l-ui">front end</span><span class="l-wk">DB worker</span><span class="l-st">storage</span></div>
+<figcaption><strong>What to notice:</strong> the browser and the phone keep the worker inside the app, while the desktop app and the command line share one separate worker process per graph. That shared process is what lets the command line work on the same graph the desktop app has open.</figcaption>
+</figure>
+
+<h3>Why the desktop app uses a separate worker process</h3>
+<p>On desktop, the Electron main process (<code>src/electron/electron/db_worker.cljs</code>) starts a background process called <strong>db-worker-node</strong> for each open graph (<code>src/main/frontend/worker/db_worker_node.cljs</code>). It is a tiny web server that only listens on your own computer (<code>127.0.0.1</code>). The window talks to it over HTTP and receives live updates as a stream of events (<code>src/main/frontend/persist_db/remote.cljs</code>).</p>
+<p>This design has three benefits. The command line can use the very same process, so it never fights with the app over the database. The graph keeps running safely if a window reloads. And the data is a normal SQLite file on disk, which can be backed up: the desktop app makes an automatic backup every hour for open graphs and keeps the latest 12.</p>
+
+<div class="callout tip">
+  <p class="callout-title">One writer per graph</p>
+  <p>A graph must never have two worker processes writing to it at the same time, because they could overwrite each other's changes. To prevent this, a worker first takes a lock: it opens a small SQLite file called <code>lock.sqlite</code> and holds a write transaction on it until it shuts down. A second worker cannot take the same lock, so it knows to use the existing one instead. The process start-up and lock logic live in <code>deps/graph-lifecycle/</code> and <code>src/main/logseq/cli/server.cljs</code>.</p>
+</div>
+
+<h3>Browser and phone</h3>
+<p>In a browser tab and in the phone app, the worker runs as a <strong>Web Worker</strong>, which is a background thread the browser provides (<code>src/main/frontend/worker/db_worker.cljs</code>). It stores the database with the official SQLite build for the web (<code>@sqlite.org/sqlite-wasm</code>) inside <strong>OPFS</strong>, a private file area each website or app gets. The UI talks to it through <code>src/main/frontend/persist_db/browser.cljs</code>. The phone app is the same web code packaged by <strong>Capacitor</strong>, with phone-specific screens in <code>src/main/mobile/</code> and native projects in <code>android/</code> and <code>ios/</code>.</p>
+
+<h3>Command line</h3>
+<p>The <code>logseq</code> command-line tool is written in <strong>OCaml</strong> and compiled to JavaScript with Melange (<code>cli/</code>). It does not contain its own copy of the database logic. It finds or starts the same db-worker-node process the desktop app uses, sends it requests, and formats the answers as tables, JSON or EDN. The command reference is in <code>docs/cli/logseq-cli.md</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="repo">
+<h2>5. A tour of the repository</h2>
+<p>The repository is one large project with several smaller libraries inside it. The libraries in <code>deps/</code> are shared building blocks. The apps on top use them. Lower layers never depend on higher ones, which keeps the core logic usable from the app, the command line, tests and the servers alike.</p>
+
+<figure>
+<svg viewBox="0 0 1010 430" role="img" aria-labelledby="d6t d6d">
+  <title id="d6t">Layers of the repository</title>
+  <desc id="d6d">Top row: the apps that get shipped — main app, desktop shell, phone app, command line and cloud servers. Second row: shared libraries — outliner rules, graph importer, static export, UI kit and graph lifecycle. Third row: the data foundation in deps/db. Bottom row: common helpers in deps/common. An arrow on the left shows that each layer depends on the layers below it.</desc>
+  <defs>
+    <marker id="m6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <path class="ar" d="M45 50 L45 412" marker-end="url(#m6)"/>
+  <text class="lbl" transform="rotate(-90 32 230)" x="32" y="230" text-anchor="middle">each layer uses the layers below it</text>
+
+  <text class="k" x="90" y="32">APPS — WHAT GETS SHIPPED</text>
+  <rect class="ui" x="90" y="42" width="170" height="80" rx="10"/>
+  <text class="h" x="175" y="66" text-anchor="middle">Main app</text>
+  <text class="s" x="175" y="86" text-anchor="middle">UI and DB worker</text>
+  <text class="c" x="175" y="108" text-anchor="middle">src/main/frontend</text>
+  <rect class="ui" x="275" y="42" width="170" height="80" rx="10"/>
+  <text class="h" x="360" y="66" text-anchor="middle">Desktop shell</text>
+  <text class="s" x="360" y="86" text-anchor="middle">windows, menus, files</text>
+  <text class="c" x="360" y="108" text-anchor="middle">src/electron</text>
+  <rect class="ui" x="460" y="42" width="170" height="80" rx="10"/>
+  <text class="h" x="545" y="66" text-anchor="middle">Phone app</text>
+  <text class="s" x="545" y="86" text-anchor="middle">mobile screens</text>
+  <text class="c" x="545" y="108" text-anchor="middle">src/main/mobile</text>
+  <rect class="ui" x="645" y="42" width="170" height="80" rx="10"/>
+  <text class="h" x="730" y="66" text-anchor="middle">Command line</text>
+  <text class="s" x="730" y="86" text-anchor="middle">written in OCaml</text>
+  <text class="c" x="730" y="108" text-anchor="middle">cli/</text>
+  <rect class="cl" x="830" y="42" width="170" height="80" rx="10"/>
+  <text class="h" x="915" y="66" text-anchor="middle">Cloud servers</text>
+  <text class="s" x="915" y="86" text-anchor="middle">sync, page publishing</text>
+  <text class="c" x="915" y="108" text-anchor="middle">deps/db-sync, publish</text>
+
+  <text class="k" x="90" y="156">SHARED LIBRARIES</text>
+  <rect class="wk" x="90" y="166" width="170" height="80" rx="10"/>
+  <text class="h" x="175" y="190" text-anchor="middle">Outliner rules</text>
+  <text class="s" x="175" y="210" text-anchor="middle">how blocks may change</text>
+  <text class="c" x="175" y="232" text-anchor="middle">deps/outliner</text>
+  <rect class="wk" x="275" y="166" width="170" height="80" rx="10"/>
+  <text class="h" x="360" y="190" text-anchor="middle">Graph importer</text>
+  <text class="s" x="360" y="210" text-anchor="middle">reads Markdown graphs</text>
+  <text class="c" x="360" y="232" text-anchor="middle">deps/graph-parser</text>
+  <rect class="wk" x="460" y="166" width="170" height="80" rx="10"/>
+  <text class="h" x="545" y="190" text-anchor="middle">Static export</text>
+  <text class="s" x="545" y="210" text-anchor="middle">publish as a website</text>
+  <text class="c" x="545" y="232" text-anchor="middle">deps/publishing</text>
+  <rect class="wk" x="645" y="166" width="170" height="80" rx="10"/>
+  <text class="h" x="730" y="190" text-anchor="middle">UI kit</text>
+  <text class="s" x="730" y="210" text-anchor="middle">buttons, dialogs, menus</text>
+  <text class="c" x="730" y="232" text-anchor="middle">deps/shui</text>
+  <rect class="wk" x="830" y="166" width="170" height="80" rx="10"/>
+  <text class="h" x="915" y="190" text-anchor="middle">Graph lifecycle</text>
+  <text class="s" x="915" y="210" text-anchor="middle">start, lock, stop workers</text>
+  <text class="c" x="915" y="232" text-anchor="middle">deps/graph-lifecycle</text>
+
+  <text class="k" x="90" y="280">DATA FOUNDATION</text>
+  <rect class="st" x="90" y="290" width="910" height="56" rx="10"/>
+  <text class="h" x="545" y="314" text-anchor="middle">Database schema, built-in properties and classes, validation, queries</text>
+  <text class="c" x="545" y="334" text-anchor="middle">deps/db</text>
+
+  <rect class="ex" x="90" y="362" width="910" height="56" rx="10"/>
+  <text class="h" x="545" y="386" text-anchor="middle">Common helpers shared by everything (dates, text, file names, keyword definitions)</text>
+  <text class="c" x="545" y="406" text-anchor="middle">deps/common</text>
+</svg>
+<figcaption><strong>What to notice:</strong> the rules for how data looks (<code>deps/db</code>) and how it may change (<code>deps/outliner</code>) sit in libraries, not in the app. The app, the servers and the tests all reuse them. The OCaml command line reuses them at run time through the db-worker-node process.</figcaption>
+</figure>
+
+<h3>Top-level folders</h3>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Folder</th><th>What is in it</th></tr></thead>
+  <tbody>
+    <tr><td><code>src/main/frontend/</code></td><td>The main app: UI components, action handlers, app state, and the DB worker.</td></tr>
+    <tr><td><code>src/main/mobile/</code></td><td>Phone-only screens and behaviour, such as bottom tabs, navigation and voice notes.</td></tr>
+    <tr><td><code>src/main/logseq/</code></td><td>The API that plugins call (<code>api.cljs</code>, <code>api/</code>, <code>sdk/</code>) and the shared code that starts and finds worker processes (<code>cli/server.cljs</code>).</td></tr>
+    <tr><td><code>src/electron/</code></td><td>The desktop shell: windows, menus, auto-update, backups, keychain access, the local API server and the AI tool (MCP) endpoint.</td></tr>
+    <tr><td><code>src/resources/</code></td><td>Resources bundled with the app, including the translation dictionaries in <code>dicts/</code>.</td></tr>
+    <tr><td><code>src/test/</code></td><td>Unit tests for the app and worker.</td></tr>
+    <tr><td><code>deps/</code></td><td>The shared libraries shown in the diagram above, plus the sync server (<code>db-sync</code>) and page-publishing server (<code>publish</code>).</td></tr>
+    <tr><td><code>cli/</code></td><td>The OCaml command-line tool.</td></tr>
+    <tr><td><code>libs/</code></td><td>The <code>@logseq/libs</code> SDK that plugin authors install.</td></tr>
+    <tr><td><code>android/</code>, <code>ios/</code></td><td>Native phone projects that wrap the web app.</td></tr>
+    <tr><td><code>clj-e2e/</code>, <code>cli-e2e/</code></td><td>End-to-end tests that drive the real app and the real command line.</td></tr>
+    <tr><td><code>resources/</code>, <code>public/</code></td><td>Static files such as icons, fonts and the HTML shell.</td></tr>
+    <tr><td><code>scripts/</code>, <code>bin/</code></td><td>Developer scripts.</td></tr>
+    <tr><td><code>docs/</code></td><td>Developer documentation, architecture decision records in <code>docs/adr/</code>, and engineering guides in <code>docs/agent-guide/</code>.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>Inside <code>src/main/frontend/</code></h3>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Folder or file</th><th>Role</th></tr></thead>
+  <tbody>
+    <tr><td><code>core.cljs</code></td><td>Where the app starts in the browser and desktop window.</td></tr>
+    <tr><td><code>components/</code></td><td>Everything you see: blocks (<code>block.cljs</code>), pages, journals, sidebars, search (<code>cmdk/</code>), settings, property editors, queries, Graph View.</td></tr>
+    <tr><td><code>handler/</code></td><td>What happens when you act: editing (<code>editor.cljs</code>), pages, properties, plugins, routing, export, sync controls.</td></tr>
+    <tr><td><code>state.cljs</code></td><td>Short-lived UI state, such as the current graph, the block being edited, open dialogs and settings.</td></tr>
+    <tr><td><code>db/</code></td><td>The UI's view of the database: the subscription store that applies render deltas (<code>subs.cljs</code>), the React hooks that read it (<code>hooks.cljs</code>), and the code that sends operations to the worker (<code>transact.cljs</code>).</td></tr>
+    <tr><td><code>persist_db/</code></td><td>How the UI reaches the worker: <code>browser.cljs</code> for Web Workers, <code>remote.cljs</code> for db-worker-node on desktop.</td></tr>
+    <tr><td><code>worker/</code></td><td>The DB worker: graph open and close (<code>db_core.cljs</code>), request handlers (<code>handler/</code>), the change listener (<code>db_listener.cljs</code>), render deltas, search, sync (<code>sync/</code>), undo and redo, migrations (<code>db/migrate.cljs</code>), export, Graph View data.</td></tr>
+    <tr><td><code>common/</code></td><td>Code shared by the UI and the worker, including the request mechanism between them (<code>common/thread_api.cljc</code>).</td></tr>
+    <tr><td><code>modules/</code></td><td>Cross-cutting features: keyboard shortcuts (<code>shortcut/</code>), layout, outliner helpers, error and usage reporting (<code>instrumentation/</code>).</td></tr>
+    <tr><td><code>extensions/</code></td><td>Larger embedded features, such as the Graph View renderer, PDF viewing, code blocks, maths (LaTeX), flashcards and Zotero import.</td></tr>
+    <tr><td><code>routes.cljs</code></td><td>The map from URLs to screens.</td></tr>
+  </tbody>
+</table>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="edit">
+<h2>6. Following one edit from keystroke to screen</h2>
+<p>The best way to understand the app is to follow one small action all the way through. Here is what happens when you type a word into a block and the block is saved.</p>
+
+<figure>
+<svg viewBox="0 0 960 520" role="img" aria-labelledby="d4t d4d">
+  <title id="d4t">The path of one edit</title>
+  <desc id="d4d">Seven steps across two lanes. In the UI lane: you type in a block, the editor turns it into an operation, the operation is sent to the worker. In the worker lane: the outliner checks and commits it, listeners run on the committed change, a render delta lists what changed. The delta is broadcast back to the UI lane, where only the affected blocks redraw.</desc>
+  <defs>
+    <marker id="m4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <rect class="lane-ui" x="20" y="10" width="440" height="500" rx="12"/>
+  <rect class="lane-wk" x="500" y="10" width="440" height="500" rx="12"/>
+  <text class="h" x="240" y="36" text-anchor="middle">UI (main thread)</text>
+  <text class="h" x="720" y="36" text-anchor="middle">DB worker (background)</text>
+
+  <!-- S1 -->
+  <rect class="card" x="40" y="55" width="400" height="72" rx="10"/>
+  <circle class="badge" cx="64" cy="91" r="14"/><text class="num" x="64" y="96" text-anchor="middle">1</text>
+  <text class="h" x="90" y="85">You type in a block</text>
+  <text class="c" x="90" y="108">components/block.cljs, handler/editor.cljs</text>
+  <!-- S2 -->
+  <rect class="card" x="40" y="145" width="400" height="72" rx="10"/>
+  <circle class="badge" cx="64" cy="181" r="14"/><text class="num" x="64" y="186" text-anchor="middle">2</text>
+  <text class="h" x="90" y="175">The editor builds an operation</text>
+  <text class="c" x="90" y="198">[:save-block …]  in  db/transact.cljs</text>
+  <!-- S3 -->
+  <rect class="card" x="40" y="235" width="400" height="72" rx="10"/>
+  <circle class="badge" cx="64" cy="271" r="14"/><text class="num" x="64" y="276" text-anchor="middle">3</text>
+  <text class="h" x="90" y="265">It is sent to the worker</text>
+  <text class="c" x="90" y="288">:thread-api/apply-outliner-ops</text>
+  <!-- S4 -->
+  <rect class="card" x="520" y="235" width="400" height="72" rx="10"/>
+  <circle class="badge" cx="544" cy="271" r="14"/><text class="num" x="544" y="276" text-anchor="middle">4</text>
+  <text class="h" x="570" y="265">Outliner checks it and commits it</text>
+  <text class="c" x="570" y="288">deps/outliner → DataScript → SQLite</text>
+  <!-- S5 -->
+  <rect class="card" x="520" y="325" width="400" height="72" rx="10"/>
+  <circle class="badge" cx="544" cy="361" r="14"/><text class="num" x="544" y="366" text-anchor="middle">5</text>
+  <text class="h" x="570" y="355">Listeners react to the change</text>
+  <text class="c" x="570" y="378">search index, sync queue, Markdown mirror</text>
+  <!-- S6 -->
+  <rect class="card" x="520" y="415" width="400" height="72" rx="10"/>
+  <circle class="badge" cx="544" cy="451" r="14"/><text class="num" x="544" y="456" text-anchor="middle">6</text>
+  <text class="h" x="570" y="445">A render delta lists what changed</text>
+  <text class="c" x="570" y="468">worker/render_delta.cljs</text>
+  <!-- S7 -->
+  <rect class="card" x="40" y="415" width="400" height="72" rx="10"/>
+  <circle class="badge" cx="64" cy="451" r="14"/><text class="num" x="64" y="456" text-anchor="middle">7</text>
+  <text class="h" x="90" y="445">Only affected blocks redraw</text>
+  <text class="c" x="90" y="468">db/subs.cljs, db/hooks.cljs</text>
+
+  <path class="ar" d="M240 127 L240 142" marker-end="url(#m4)"/>
+  <path class="ar" d="M240 217 L240 232" marker-end="url(#m4)"/>
+  <path class="ar" d="M440 271 L517 271" marker-end="url(#m4)"/>
+  <text class="lbl" x="480" y="262" text-anchor="middle">request</text>
+  <path class="ar" d="M720 307 L720 322" marker-end="url(#m4)"/>
+  <path class="ar" d="M720 397 L720 412" marker-end="url(#m4)"/>
+  <path class="ar" d="M520 451 L443 451" marker-end="url(#m4)"/>
+  <text class="lbl" x="480" y="442" text-anchor="middle">delta</text>
+</svg>
+<figcaption><strong>What to notice:</strong> the change is committed once, in the worker, and the screen is updated from that single committed result. There is no second "guess" copy of the data in the UI that could drift out of step.</figcaption>
+</figure>
+
+<ol>
+  <li><strong>You type.</strong> The block on screen is a React component in <code>src/main/frontend/components/block.cljs</code>. While you type, the text lives in the editor; when the editor saves the block, it calls the editing handler in <code>src/main/frontend/handler/editor.cljs</code>.</li>
+  <li><strong>The handler builds an operation.</strong> It describes the change as an outliner operation, here <code>:save-block</code> with the block's id and new text. <code>apply-outliner-ops</code> in <code>src/main/frontend/db/transact.cljs</code> adds some context, such as which block is being edited (needed for undo), and puts the request in a queue so that changes to one graph are sent in order.</li>
+  <li><strong>The request goes to the worker.</strong> The UI calls <code>state/&lt;invoke-db-worker</code> with the request name <code>:thread-api/apply-outliner-ops</code>. Every request the worker accepts is declared with <code>def-thread-api</code>, so searching the code for a request name finds its handler. This one is in <code>src/main/frontend/worker/handler/transaction.cljs</code>.</li>
+  <li><strong>The worker checks and commits.</strong> The outliner library (<code>deps/outliner</code>) checks that the operation is valid and turns it into one database <strong>transaction</strong>: a set of facts to add or remove that either all happen or none happen. The transaction is applied to the in-memory database (DataScript), which writes the changed parts to SQLite.</li>
+  <li><strong>Listeners react.</strong> After the commit, <code>src/main/frontend/worker/db_listener.cljs</code> runs follow-up jobs on the committed change: updating the search index, queuing the change for sync, and updating the Markdown mirror. If one of these jobs fails, the error is reported, but the committed change is not rolled back.</li>
+  <li><strong>The worker builds a render delta.</strong> <code>render_affected_keys.cljs</code> works out exactly which cached views are affected, and <code>render_delta.cljs</code> packs the new versions of the changed blocks, the deleted blocks and the changed child lists into one delta. The delta carries a revision number so the UI can ignore anything older than what it already shows.</li>
+  <li><strong>The UI redraws only what changed.</strong> The subscription store in <code>src/main/frontend/db/subs.cljs</code> applies the delta, and components read data through hooks in <code>src/main/frontend/db/hooks.cljs</code>. Only components whose data actually changed are asked to redraw. Other open windows receive the same broadcast, which is how they stay in step.</li>
+</ol>
+
+<p><strong>Undo and redo</strong> follow the same path in reverse. The worker records each change together with how to reverse it (<code>src/main/frontend/worker/undo_redo.cljs</code>), so undo is just another change that flows through steps 4 to 7.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="storage">
+<h2>7. Where data lives</h2>
+<p>A graph lives in two forms at once, and it helps to keep them apart.</p>
+<ul>
+  <li><strong>In memory, as DataScript.</strong> DataScript is an in-memory database that stores everything as small facts of the form <em>record, field, value</em> (for example: <em>block 42, title, "Kickoff meeting"</em>). It can answer rich questions with a query language called <strong>Datalog</strong>. Logseq uses its own copy (a fork) of DataScript.</li>
+  <li><strong>On disk, as SQLite.</strong> DataScript can save itself to pluggable storage. The worker plugs in SQLite, which keeps DataScript's data in a single table called <code>kvs</code> (<code>deps/db/src/logseq/db/common/sqlite.cljs</code>, <code>src/main/frontend/worker/db_core.cljs</code>). SQLite is not queried with SQL for notes; it is the safe box DataScript lives in.</li>
+</ul>
+
+<p>Next to the main database, the worker keeps two helper databases that can be rebuilt or are only needed locally: a <strong>search database</strong> with a full-text index (<code>src/main/frontend/worker/search.cljs</code>), and a <strong>client-ops database</strong> that holds changes waiting to be synced and sync bookkeeping (<code>src/main/frontend/worker/sync/client_op.cljs</code>). Attachments such as images and PDFs are handled as separate asset files rather than inside the notes database, and sync moves them through separate file storage.</p>
+
+<h3>The schema and how it changes</h3>
+<p>The <strong>schema</strong> is the list of fields the database knows about, such as <code>:block/title</code>, <code>:block/parent</code>, <code>:block/order</code>, <code>:block/page</code>, <code>:block/refs</code> and <code>:block/tags</code> (<code>deps/db/src/logseq/db/frontend/schema.cljs</code>). Built-in properties and built-in classes, such as Task and its status and priority, are listed in <code>deps/db/src/logseq/db/frontend/property.cljs</code> and <code>class.cljs</code>. The schema has a version number; when it changes, a <strong>migration</strong> in <code>src/main/frontend/worker/db/migrate.cljs</code> upgrades existing graphs the next time they open.</p>
+
+<h3>Backups</h3>
+<p>Backups are made with SQLite's own backup feature, never by copying a live file, because a copy taken mid-write could be broken. Each backup goes in the graph's <code>backup/</code> folder with a small description file. The desktop app and the command line share this layout.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="sync">
+<h2>8. Sync between devices</h2>
+<p>Sync keeps the same graph up to date on several devices. The server lives in <code>deps/db-sync/</code> and normally runs on Cloudflare. The client side lives in the worker, in <code>src/main/frontend/worker/sync/</code>.</p>
+
+<figure>
+<svg viewBox="0 0 960 400" role="img" aria-labelledby="d5t d5d">
+  <title id="d5t">How a change travels from one device to another</title>
+  <desc id="d5d">A laptop's DB worker sends pending changes to the graph room on the sync server, which accepts them and replies with the new change counter t equals 42. The room tells the phone that something changed, and the phone pulls the new changes. Inside the sync server, a front door checks sign-in and access first, and the room stores data in SQLite and attachments in R2.</desc>
+  <defs>
+    <marker id="m5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <!-- device A -->
+  <rect class="ui" x="20" y="100" width="220" height="180" rx="12"/>
+  <text class="h" x="130" y="128" text-anchor="middle">Laptop</text>
+  <rect class="wk" x="40" y="142" width="180" height="50" rx="8"/>
+  <text class="b" x="130" y="172" text-anchor="middle">DB worker</text>
+  <rect class="st" x="40" y="206" width="180" height="56" rx="8"/>
+  <text class="b" x="130" y="229" text-anchor="middle">changes waiting</text>
+  <text class="s" x="130" y="248" text-anchor="middle">to be sent (client ops)</text>
+
+  <!-- cloud group -->
+  <rect class="group" x="335" y="14" width="290" height="372" rx="14"/>
+  <text class="h" x="480" y="40" text-anchor="middle">Sync server (Cloudflare)</text>
+  <rect class="ex" x="350" y="56" width="260" height="60" rx="8"/>
+  <text class="b" x="480" y="80" text-anchor="middle" style="font-weight:600">Front door (Worker)</text>
+  <text class="s" x="480" y="100" text-anchor="middle">checks sign-in and graph access</text>
+  <rect class="cl" x="350" y="156" width="260" height="94" rx="8"/>
+  <text class="h" x="480" y="182" text-anchor="middle">Graph room (Durable Object)</text>
+  <text class="s" x="480" y="204" text-anchor="middle">one per graph; puts all changes</text>
+  <text class="s" x="480" y="222" text-anchor="middle">in one order and counts them (t)</text>
+  <rect class="st" x="350" y="292" width="260" height="74" rx="8"/>
+  <text class="h" x="480" y="316" text-anchor="middle">Storage</text>
+  <text class="s" x="480" y="337" text-anchor="middle">graph data in SQLite (D1 / DO),</text>
+  <text class="s" x="480" y="354" text-anchor="middle">attachments in R2</text>
+
+  <!-- device B -->
+  <rect class="ui" x="720" y="100" width="220" height="180" rx="12"/>
+  <text class="h" x="830" y="128" text-anchor="middle">Phone</text>
+  <rect class="wk" x="740" y="142" width="180" height="50" rx="8"/>
+  <text class="b" x="830" y="172" text-anchor="middle">DB worker</text>
+  <rect class="st" x="740" y="206" width="180" height="56" rx="8"/>
+  <text class="b" x="830" y="229" text-anchor="middle">local copy</text>
+  <text class="s" x="830" y="248" text-anchor="middle">up to date at t = 41</text>
+
+  <!-- arrows -->
+  <path class="ar" d="M240 186 L347 186" marker-end="url(#m5)"/>
+  <text class="lbl" x="287" y="177" text-anchor="middle">1  send</text>
+  <path class="ar" d="M350 222 L243 222" marker-end="url(#m5)"/>
+  <text class="lbl" x="287" y="241" text-anchor="middle">2  ok, t = 42</text>
+  <path class="ar" d="M610 186 L717 186" marker-end="url(#m5)"/>
+  <text class="lbl" x="672" y="177" text-anchor="middle">3  "changed"</text>
+  <path class="ar" d="M720 222 L613 222" marker-end="url(#m5)"/>
+  <text class="lbl" x="672" y="241" text-anchor="middle">4  pull</text>
+  <path class="ar" d="M480 116 L480 153" marker-end="url(#m5)"/>
+  <path class="ar" d="M480 250 L480 289" marker-start="url(#m5)" marker-end="url(#m5)"/>
+</svg>
+<figcaption><strong>What to notice:</strong> the server does not merge edits itself. It only decides one order for all changes to a graph, numbered by a counter called <em>t</em>. Each device is responsible for fitting its own unsent changes on top of that order.</figcaption>
+</figure>
+
+<h3>The normal case</h3>
+<ol>
+  <li><strong>Send.</strong> When you change something, the worker stores the change in its client-ops queue. The sync client sends queued changes over a WebSocket (a connection that stays open) as a <code>tx/batch</code> message. The message says "these changes are based on the server state at <em>t</em> = 41".</li>
+  <li><strong>Accept.</strong> All traffic for one graph goes to that graph's <strong>room</strong> (a Cloudflare Durable Object), which handles one request at a time. If the device really was up to date at 41, the room stores the changes, moves the counter to 42 and replies <code>tx/batch/ok</code>.</li>
+  <li><strong>Notify.</strong> The room tells every other connected device that the graph changed.</li>
+  <li><strong>Pull.</strong> Each other device asks for "everything since 41", applies it in its own worker, and its UI updates through the normal render-delta path.</li>
+</ol>
+
+<h3>When two devices edit at the same time</h3>
+<p>Suppose the phone also made a change while it was at <em>t</em> = 41. When it sends that change, the server is already at 42, so it answers <code>tx/reject</code> with the current <em>t</em>. The phone then <strong>rebases</strong>: it temporarily takes back its own unsent changes, applies the changes it missed, and then replays its own <em>operations</em> (not raw data) on top. Because operations describe intent, such as "move this block under that one", replaying them usually gives the result people expect. The decision record for this design is <code>docs/adr/0010-op-driven-client-rebase.md</code>. The client must never just resend the same rejected batch.</p>
+
+<h3>Safety features</h3>
+<ul>
+  <li><strong>Checksums.</strong> Both sides keep a fingerprint of the graph's content (<code>deps/db-sync/src/logseq/db_sync/checksum.cljs</code>). When both are at the same <em>t</em>, the fingerprints must match; a mismatch means the copies have drifted and is logged for investigation.</li>
+  <li><strong>End-to-end encryption (optional).</strong> A graph can be encrypted on the device before it is sent, so the server stores data it cannot read (<code>src/main/frontend/worker/sync/crypt.cljs</code>, <code>docs/adr/0003-optional-sync-graph-encryption.md</code>). The encryption password is never stored as plain text.</li>
+  <li><strong>Large changes.</strong> Very large changes, such as an import, are split into ordered chunks so no single request is too big, while still counting as one logical change.</li>
+  <li><strong>Fail closed.</strong> Invalid sign-in, missing access, a stale <em>t</em>, or a malformed change is refused rather than guessed at.</li>
+</ul>
+
+<h3>The server also offers an API</h3>
+<p>Besides sync, the server has a REST API under <code>/api/v1</code> for pages, blocks, properties, tasks, tags, assets and search, so outside programs can work with a synced graph. A thin MCP layer on top lets AI assistants such as ChatGPT use the same API (<code>deps/db-sync/worker/entry.mjs</code>). These endpoints follow the same outliner rules as the app. They cannot read encrypted graphs, because the server has no key. A Node.js adapter lets people run the sync server on their own machine (<code>docs/adr/0001-nodejs-db-sync-server-adapter.md</code>).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="search">
+<h2>9. Search, queries and Graph View</h2>
+
+<h3>Search</h3>
+<p>Search runs in the worker. Each block's text is indexed in SQLite's full-text search engine (FTS5) with a <em>trigram</em> tokenizer, which matches any three-letter piece of a word, so partial words and many languages work (<code>src/main/frontend/worker/search.cljs</code>). The index is updated by a listener after every committed change, as in step 5 of the edit path. The search box you type into is in <code>src/main/frontend/components/cmdk/</code>.</p>
+<p>On desktop, search can also be <strong>semantic</strong>: it finds blocks with similar meaning, not only matching words. An embedding server in the desktop app turns each block's text into a list of numbers that represents its meaning (<code>src/electron/electron/embedding_server.cljs</code>), and a vector index finds the closest ones. Exact keyword matches are always ranked above weak meaning-based matches.</p>
+
+<h3>Queries</h3>
+<p>Queries let people put live lists into their notes, such as "all tasks tagged #ProjectApollo that are not done". Simple queries are written in a small, friendly query language that is translated into Datalog (<code>src/main/frontend/worker/query_dsl.cljs</code>, <code>deps/db/src/logseq/db/frontend/query_dsl.cljs</code>). Advanced users can write Datalog directly. Queries run in the worker, and their results are cached and refreshed through the same render-delta mechanism as blocks.</p>
+
+<h3>Graph View</h3>
+<p>Graph View draws pages and tags as dots and their links as lines. The worker builds a plain list of dots and lines from tags, references, reference-type properties and class inheritance (<code>src/main/frontend/worker/graph_view.cljs</code>), and the UI draws it with the Pixi graphics library (<code>src/main/frontend/extensions/graph/pixi.cljs</code>). On very large graphs it limits the number of lines so the view stays responsive.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="extend">
+<h2>10. Plugins, the API and publishing</h2>
+
+<h3>Plugins</h3>
+<p>Plugins are add-ons written by other people in JavaScript or TypeScript. They are installed from a marketplace or a folder and run isolated from the app, usually inside a sandboxed frame, so a faulty plugin cannot break the app. They use the <code>@logseq/libs</code> SDK (<code>libs/</code>) to call the app's API, which is defined in <code>src/main/logseq/api.cljs</code> and <code>src/main/logseq/api/</code>. Plugin loading and settings are handled in <code>src/main/frontend/handler/plugin.cljs</code>.</p>
+
+<h3>Desktop API server and AI tools</h3>
+<p>The desktop app can run a small local API server (<code>src/electron/electron/server.cljs</code>) that lets programs on the same computer call the same API plugins use. It also exposes an <strong>MCP</strong> endpoint (<code>src/electron/electron/mcp_server.cljs</code>), the standard way AI assistants connect to tools. Both pass each call to the app window, which handles it like a plugin's request and sends any change to the worker. So the desktop app must be open for them to work, unlike the command line.</p>
+
+<h3>Publishing</h3>
+<p>There are two ways to put notes on the web. <strong>Static export</strong> (<code>deps/publishing/</code>) builds a read-only website from a graph. <strong>Page publishing</strong> (<code>deps/publish/</code> and the worker's <code>publish.cljs</code>) uploads selected pages to a Cloudflare service that serves them.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="build">
+<h2>11. Tech stack, data systems and how they connect</h2>
+<p>Most of Logseq is written in <strong>ClojureScript</strong>, a dialect of the Lisp-family language Clojure that compiles to JavaScript. If you are new to it, the main thing to know is that code is written as nested lists in parentheses, data is usually immutable (changing it creates a new version instead of editing the old one), and maps with keyword keys such as <code>{:block/title "Hello"}</code> are used everywhere.</p>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Piece</th><th>Technology</th><th>What it does here</th></tr></thead>
+  <tbody>
+    <tr><td>Main language</td><td>ClojureScript</td><td>The app, the worker, the shared libraries and the sync server.</td></tr>
+    <tr><td>Compiler</td><td>shadow-cljs (<code>shadow-cljs.edn</code>)</td><td>Turns ClojureScript into JavaScript. It defines separate builds: <code>app</code>, <code>db-worker</code>, <code>db-worker-node</code>, <code>electron</code>, <code>mobile</code>, <code>publishing</code> and <code>test</code>.</td></tr>
+    <tr><td>Screens</td><td>React, written with HSX (a ClojureScript syntax for React), Tailwind CSS and Base UI</td><td>All visible UI. Shared widgets are in <code>deps/shui</code>.</td></tr>
+    <tr><td>In-memory database</td><td>DataScript (Logseq's fork), queried with Datalog</td><td>Holds the graph in the worker.</td></tr>
+    <tr><td>Storage</td><td>SQLite: <code>@sqlite.org/sqlite-wasm</code> in browsers, Node's built-in SQLite on desktop</td><td>Saves the graph and the search index.</td></tr>
+    <tr><td>Desktop</td><td>Electron</td><td>Windows, menus, file access, starting worker processes.</td></tr>
+    <tr><td>Phones</td><td>Capacitor</td><td>Wraps the web app as iOS and Android apps.</td></tr>
+    <tr><td>Command line</td><td>OCaml, compiled with Dune, Melange and Vite</td><td>The <code>logseq</code> CLI.</td></tr>
+    <tr><td>Cloud</td><td>Cloudflare Workers, Durable Objects, D1 and R2</td><td>Sync, the public API and page publishing.</td></tr>
+    <tr><td>Graph drawing</td><td>Pixi</td><td>Graph View.</td></tr>
+    <tr><td>Tooling</td><td>pnpm, Gulp, Babashka (<code>bb</code>)</td><td>Installing packages, copying assets, and running developer tasks.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>The core dependencies, briefly</h3>
+<p>These libraries and services appear in almost every part of the code. Each entry says what it is, what Logseq uses it for, and the one idea to keep in mind before you change code that uses it. Exact versions are in <code>package.json</code>, <code>deps.edn</code> and <code>resources/package.json</code>.</p>
+<dl class="glossary deps">
+  <dt>DataScript and Datalog</dt>
+  <dd>DataScript is an in-memory database that stores facts of the form <em>entity, attribute, value</em>. The idea to keep in mind: a database value never changes in place. A transaction produces a new database value, so code that kept an older value keeps seeing older data. You read one record with <code>d/entity</code>, a shaped tree with <code>d/pull</code>, and anything else with a Datalog query, <code>d/q</code>. Logseq uses its own fork, pinned in <code>deps.edn</code>, and only the DB worker holds the real database.</dd>
+  <dt>Transit</dt>
+  <dd>Transit sends Clojure data, such as keywords, sets, dates and UUIDs, as JSON text without losing the type of each value. Almost every boundary uses it: the UI and the worker, the desktop app and its worker process, Electron's main process and the window, and the transaction data inside sync messages. A value Transit can't encode, such as a function, causes an error when it is sent, far from where it was made.</dd>
+  <dt>Comlink</dt>
+  <dd>Comlink makes a Web Worker look like an object whose methods you can call. The UI wraps the worker in <code>src/main/frontend/persist_db/browser.cljs</code>, and the worker exposes its thread API in <code>src/main/frontend/worker/db_worker.cljs</code>. Every call crosses a thread boundary, so every call returns a promise.</dd>
+  <dt>Promesa</dt>
+  <dd>Promesa brings promises to ClojureScript. Its <code>p/let</code> reads like an ordinary <code>let</code> but waits for each promise in turn. Nearly every request to the worker is asynchronous, so you will see <code>p/let</code> wherever the UI asks the worker for something.</dd>
+  <dt>React, HSX and rfx</dt>
+  <dd>React draws the screen from data and redraws only what changed. Logseq writes its React components in ClojureScript with HSX (<code>hsx/defc</code>), which replaced the older Rum library (<code>docs/adr/0019-replace-rum-with-hsx.md</code>). It keeps app-wide screen state with rfx (<code>docs/adr/0021-rfx-managed-frontend-state.md</code>). Older discussions and examples may still mention Rum; the code no longer uses it.</dd>
+  <dt>Malli</dt>
+  <dd>Malli describes the expected shape of data as a schema and checks values against it. Logseq uses it to validate the graph's data (<code>deps/db/src/logseq/db/frontend/malli_schema.cljs</code>) and every sync message (<code>deps/db-sync/src/logseq/db_sync/malli_schema.cljs</code>).</dd>
+  <dt>SQLite: sqlite-wasm and <code>node:sqlite</code></dt>
+  <dd>SQLite is a database engine that keeps a whole database in one file. In the browser and the phone app it runs as WebAssembly (<code>@sqlite.org/sqlite-wasm</code>) and keeps its files in OPFS through the "SAH pool" VFS (<code>src/main/frontend/worker/platform/browser.cljs</code>). On desktop, the worker process uses the SQLite built into Node.js (<code>src/main/frontend/worker/platform/node.cljs</code>). The idea to keep in mind: notes are not queried with SQL. The main database is DataScript's storage, a single key-value table called <code>kvs</code>. Hand-written SQL appears mainly in the search index (FTS5 with trigram matching, <code>src/main/frontend/worker/search.cljs</code>) and in the sync bookkeeping tables.</dd>
+  <dt>Electron</dt>
+  <dd>Electron builds a desktop app from a web page plus Node.js. Its <em>main process</em> owns windows, menus and files (<code>src/electron/</code>); each window is a <em>renderer process</em> running the same web app as the browser. They talk over IPC: the page calls <code>window.apis</code>, defined in <code>resources/js/preload.js</code>, and the main process answers on the <code>main</code> channel (<code>src/electron/electron/handler.cljs</code>). The main process also starts each graph's worker process and runs the local API and MCP server (<code>src/electron/electron/server.cljs</code>).</dd>
+  <dt>Cloudflare Workers, Durable Objects, D1 and R2</dt>
+  <dd>The sync server runs on Cloudflare rather than on machines Logseq manages. A Worker is server code that Cloudflare runs on request; Logseq's starts at <code>deps/db-sync/worker/entry.mjs</code>. A Durable Object is one named instance with its own private SQLite storage that handles one request at a time. Each synced graph gets one (<code>SyncDO</code>), which holds the graph's data and its change log. D1 is Cloudflare's hosted SQLite database, used for accounts, graph membership and keys. R2 is its file storage, used for assets. All four are wired up in <code>deps/db-sync/worker/wrangler.toml</code>.</dd>
+  <dt>Amazon Cognito and JWTs</dt>
+  <dd>Sign-in uses Amazon Cognito, Amazon's hosted account service, through the AWS Amplify library in the UI (<code>src/main/frontend/components/user/login.cljs</code>). Cognito hands back a JWT: a signed token that says who you are and expires after a while. The worker sends it when it opens the sync connection and refreshes it when needed (<code>src/main/frontend/worker/sync/auth.cljs</code>). The sync server checks its signature against Cognito's published keys. Scripts can use a personal access token instead (<code>docs/adr/0023-db-sync-personal-access-tokens.md</code>).</dd>
+</dl>
+<p><strong>Also used, for specific features:</strong> CodeMirror 5 for code blocks, PDF.js for the PDF viewer, KaTeX for math, Pixi.js with d3-force and graphology for Graph View, mldoc for parsing Markdown and Org-mode text, SCI (Small Clojure Interpreter) for queries and macros that contain code, the FSRS scheduler for flashcards, and Sentry for error reports.</p>
+
+<h3>How the data systems connect</h3>
+<p>Your notes are kept in a few places, each for a reason. On a device, one engine, the DB worker, is the only thing that reads and writes them; everything else asks it by message. In the cloud, the sync server keeps one copy of each synced graph, a small database of who may open what, and a store for attachments. The two diagrams show what travels between these places and in what form.</p>
+
+<figure id="fig-tech-device">
+<svg viewBox="0 0 960 470" role="img" aria-label="Technology map of one device: the DB worker is the only part that touches the SQLite files; the UI, plugins, command line and desktop shell reach it by message.">
+  <title>Technology map of one device</title>
+  <defs>
+    <marker id="mT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+
+  <rect class="ex" x="30" y="20" width="230" height="86" rx="10"/>
+  <text class="h" x="145" y="52" text-anchor="middle">Plugins</text>
+  <text class="s" x="145" y="74" text-anchor="middle">sandboxed iframes</text>
+  <text class="c" x="145" y="94" text-anchor="middle">libs/</text>
+
+  <rect class="ex" x="440" y="20" width="230" height="86" rx="10"/>
+  <text class="h" x="555" y="52" text-anchor="middle">Command line</text>
+  <text class="s" x="555" y="74" text-anchor="middle">graphs on this computer</text>
+  <text class="c" x="555" y="94" text-anchor="middle">cli/</text>
+
+  <rect class="ui" x="30" y="180" width="230" height="120" rx="10"/>
+  <text class="h" x="145" y="212" text-anchor="middle">App window (UI)</text>
+  <text class="s" x="145" y="236" text-anchor="middle">React + HSX,</text>
+  <text class="s" x="145" y="254" text-anchor="middle">screen state in rfx</text>
+  <text class="c" x="145" y="284" text-anchor="middle">src/main/frontend</text>
+
+  <rect class="wk" x="440" y="180" width="230" height="120" rx="10"/>
+  <text class="h" x="555" y="212" text-anchor="middle">DB worker</text>
+  <text class="s" x="555" y="236" text-anchor="middle">DataScript in memory</text>
+  <text class="s" x="555" y="254" text-anchor="middle">a Web Worker, or on desktop</text>
+  <text class="s" x="555" y="271" text-anchor="middle">a db-worker-node process</text>
+
+  <rect class="cl" x="780" y="180" width="160" height="120" rx="10"/>
+  <text class="h" x="860" y="212" text-anchor="middle">Sync server</text>
+  <text class="s" x="860" y="236" text-anchor="middle">on Cloudflare;</text>
+  <text class="s" x="860" y="254" text-anchor="middle">see next diagram</text>
+
+  <rect class="ex" x="30" y="370" width="230" height="90" rx="10"/>
+  <text class="h" x="145" y="400" text-anchor="middle">Desktop shell</text>
+  <text class="s" x="145" y="422" text-anchor="middle">Electron main process,</text>
+  <text class="s" x="145" y="440" text-anchor="middle">local API + MCP server</text>
+
+  <rect class="st" x="440" y="370" width="230" height="90" rx="10"/>
+  <text class="h" x="555" y="400" text-anchor="middle">SQLite files</text>
+  <text class="s" x="555" y="422" text-anchor="middle">db, search, client-ops</text>
+  <text class="s" x="555" y="440" text-anchor="middle">in OPFS, or on disk</text>
+
+  <path class="ar" d="M145 106 L145 177" marker-start="url(#mT)" marker-end="url(#mT)"/>
+  <text class="lbl" x="155" y="138">postMessage</text>
+  <text class="lbl" x="155" y="154">(Postmate)</text>
+
+  <path class="ar" d="M555 106 L555 177" marker-start="url(#mT)" marker-end="url(#mT)"/>
+  <text class="lbl" x="565" y="138">HTTP /v1/invoke,</text>
+  <text class="lbl" x="565" y="154">SSE /v1/events</text>
+
+  <path class="ar" d="M260 240 L437 240" marker-start="url(#mT)" marker-end="url(#mT)"/>
+  <text class="lbl" x="349" y="214" text-anchor="middle">Comlink + Transit</text>
+  <text class="lbl" x="349" y="230" text-anchor="middle">(browser, phone)</text>
+  <text class="lbl" x="349" y="258" text-anchor="middle">HTTP + SSE, Transit</text>
+  <text class="lbl" x="349" y="274" text-anchor="middle">(desktop)</text>
+
+  <path class="ar" d="M670 240 L777 240" marker-start="url(#mT)" marker-end="url(#mT)"/>
+  <text class="lbl" x="724" y="230" text-anchor="middle">WebSocket</text>
+  <text class="lbl" x="724" y="258" text-anchor="middle">JSON + Transit</text>
+
+  <path class="ar" d="M555 300 L555 367" marker-start="url(#mT)" marker-end="url(#mT)"/>
+  <text class="lbl" x="565" y="330">kvs rows,</text>
+  <text class="lbl" x="565" y="346">search index rows</text>
+
+  <path class="ar" d="M145 300 L145 367" marker-start="url(#mT)" marker-end="url(#mT)"/>
+  <text class="lbl" x="155" y="338">IPC, Transit</text>
+
+  <path class="ar" d="M260 400 L400 400 L400 285 L437 285" stroke-dasharray="5 4" marker-end="url(#mT)"/>
+  <text class="lbl" x="270" y="392">starts and stops</text>
+</svg>
+<div class="legend"><span class="l-ui">what people see</span><span class="l-wk">data engine</span><span class="l-st">storage</span><span class="l-cl">cloud</span><span class="l-ex">add-ons, tools and the desktop shell</span></div>
+<figcaption><strong>What to notice:</strong> on one device, only the DB worker touches the SQLite files. Everything else reaches the data by message, and the messages carry Transit almost everywhere. AI assistants reach a desktop graph through the shell's MCP server, which asks the app window, which asks the worker.</figcaption>
+</figure>
+
+<figure id="fig-tech-cloud">
+<svg viewBox="0 0 960 460" role="img" aria-label="Technology map of the sync server: the device signs in with Amazon Cognito, talks to the Sync Worker over a WebSocket, and the Sync Worker uses one Durable Object per graph, D1 for access and keys, and R2 for asset files.">
+  <title>Technology map of the sync server</title>
+  <defs>
+    <marker id="mC" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+
+  <rect class="ex" x="20" y="30" width="210" height="90" rx="10"/>
+  <text class="h" x="125" y="62" text-anchor="middle">Amazon Cognito</text>
+  <text class="s" x="125" y="84" text-anchor="middle">user accounts;</text>
+  <text class="s" x="125" y="102" text-anchor="middle">issues sign-in tokens</text>
+
+  <rect class="wk" x="20" y="200" width="210" height="110" rx="10"/>
+  <text class="h" x="125" y="232" text-anchor="middle">Your device</text>
+  <text class="s" x="125" y="256" text-anchor="middle">DB worker with its</text>
+  <text class="s" x="125" y="273" text-anchor="middle">sync client</text>
+  <text class="c" x="125" y="296" text-anchor="middle">worker/sync/</text>
+
+  <rect class="cl" x="380" y="200" width="210" height="110" rx="10"/>
+  <text class="h" x="485" y="232" text-anchor="middle">Sync Worker</text>
+  <text class="s" x="485" y="256" text-anchor="middle">front door: checks the</text>
+  <text class="s" x="485" y="273" text-anchor="middle">token and access</text>
+  <text class="c" x="485" y="296" text-anchor="middle">deps/db-sync/worker</text>
+
+  <rect class="cl" x="700" y="30" width="240" height="110" rx="10"/>
+  <text class="h" x="820" y="60" text-anchor="middle">Durable Object</text>
+  <text class="s" x="820" y="82" text-anchor="middle">one per graph (SyncDO)</text>
+  <text class="s" x="820" y="100" text-anchor="middle">own SQLite: kvs, tx_log,</text>
+  <text class="s" x="820" y="117" text-anchor="middle">sync_meta</text>
+
+  <rect class="st" x="700" y="200" width="240" height="110" rx="10"/>
+  <text class="h" x="820" y="232" text-anchor="middle">D1 database</text>
+  <text class="s" x="820" y="256" text-anchor="middle">graphs, users, members,</text>
+  <text class="s" x="820" y="273" text-anchor="middle">encryption keys,</text>
+  <text class="s" x="820" y="290" text-anchor="middle">access tokens</text>
+
+  <rect class="st" x="700" y="360" width="240" height="86" rx="10"/>
+  <text class="h" x="820" y="392" text-anchor="middle">R2 bucket</text>
+  <text class="s" x="820" y="414" text-anchor="middle">asset files: images,</text>
+  <text class="s" x="820" y="431" text-anchor="middle">PDFs, attachments</text>
+
+  <path class="ar" d="M125 120 L125 197" marker-start="url(#mC)" marker-end="url(#mC)"/>
+  <text class="lbl" x="137" y="156">sign in;</text>
+  <text class="lbl" x="137" y="172">gets a JWT</text>
+
+  <path class="ar" d="M230 240 L377 240" marker-start="url(#mC)" marker-end="url(#mC)"/>
+  <text class="lbl" x="305" y="214" text-anchor="middle">WebSocket</text>
+  <text class="lbl" x="305" y="230" text-anchor="middle">JSON + Transit</text>
+
+  <path class="ar" d="M230 285 L377 285" marker-end="url(#mC)"/>
+  <text class="lbl" x="305" y="303" text-anchor="middle">assets: HTTPS PUT</text>
+
+  <path class="ar" d="M420 198 L233 107" marker-end="url(#mC)"/>
+  <text class="lbl" x="350" y="134">verifies the JWT</text>
+  <text class="lbl" x="350" y="150">with Cognito's keys</text>
+
+  <path class="ar" d="M590 225 L645 225 L645 85 L697 85" marker-end="url(#mC)"/>
+  <text class="lbl" x="637" y="140" text-anchor="end">changes for</text>
+  <text class="lbl" x="637" y="156" text-anchor="end">one graph</text>
+
+  <path class="ar" d="M590 255 L697 255" marker-end="url(#mC)"/>
+  <text class="lbl" x="644" y="247" text-anchor="middle">access check</text>
+
+  <path class="ar" d="M590 290 L645 290 L645 403 L697 403" marker-end="url(#mC)"/>
+  <text class="lbl" x="653" y="340">asset files</text>
+</svg>
+<div class="legend"><span class="l-wk">your device</span><span class="l-cl">Cloudflare compute</span><span class="l-st">cloud storage</span><span class="l-ex">outside service</span></div>
+<figcaption><strong>What to notice:</strong> in the cloud, each graph's data lives in that graph's own Durable Object. D1 only records who may open what, and R2 only holds attachment files.</figcaption>
+</figure>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Data system</th><th>What it holds</th><th>Who reads and writes it</th><th>Reached over</th></tr></thead>
+  <tbody>
+    <tr><td>DataScript, in memory</td><td>The open graph, as facts</td><td>The DB worker only</td><td>Calls inside the worker</td></tr>
+    <tr><td><code>db.sqlite</code></td><td>The graph on disk: DataScript's data in the <code>kvs</code> table</td><td>DB worker</td><td>sqlite-wasm in OPFS (browser, phone); <code>node:sqlite</code> in the graph's folder under <code>~/logseq/graphs/</code> (desktop)</td></tr>
+    <tr><td><code>search/db.sqlite</code></td><td>The full-text search index (FTS5, trigram)</td><td>DB worker</td><td>Same as <code>db.sqlite</code></td></tr>
+    <tr><td>Client-ops database</td><td>Changes waiting to be synced, sync bookkeeping and conflicts</td><td>The worker's sync client</td><td>Same as <code>db.sqlite</code></td></tr>
+    <tr><td><code>search/vector</code> (desktop)</td><td>Numbers describing what each block means, for semantic search</td><td>DB worker, with vectors from a local Python embedding service (<code>src/electron/electron/embedding_server.cljs</code>)</td><td>The zvec library; HTTP to the embedding service</td></tr>
+    <tr><td>Asset files</td><td>Images, PDFs and other attachments</td><td>UI and DB worker</td><td><code>assets/</code> in the graph folder (desktop); a lightning-fs file system (browser)</td></tr>
+    <tr><td>Durable Object storage</td><td>Each synced graph's data (<code>kvs</code>) and change log (<code>tx_log</code>)</td><td>The graph's <code>SyncDO</code></td><td>WebSocket, through the Sync Worker</td></tr>
+    <tr><td>D1</td><td>Graphs, users, members, encryption keys, access tokens</td><td>Sync Worker</td><td>Cloudflare binding <code>DB</code></td></tr>
+    <tr><td>R2</td><td>Synced asset files</td><td>Sync Worker</td><td>HTTPS <code>PUT</code> and <code>GET</code> on <code>/assets/</code></td></tr>
+    <tr><td>Amazon Cognito</td><td>User accounts</td><td>UI signs in through Amplify; the worker refreshes the token; the server verifies it</td><td>HTTPS (OAuth)</td></tr>
+  </tbody>
+</table>
+</div>
+<p>In one sentence: inside a device, messages are Transit text; to the sync server, they are JSON with Transit inside; attachments travel as plain files over HTTPS.</p>
+
+<h3>Running it locally</h3>
+<p>The full setup is in <code>docs/develop-logseq.md</code>. The short version for the browser app is:</p>
+<pre><code>pnpm install
+pnpm watch</code></pre>
+<p>Then open <code>http://localhost:3001</code>. For the desktop app, keep <code>pnpm watch</code> running and start Electron with <code>pnpm dev-electron-app</code>. To run the linters and unit tests, use <code>bb dev:lint-and-test</code>; to run one test, use <code>bb dev:test -v &lt;namespace/test-name&gt;</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="rules">
+<h2>12. Ground rules that shape the code</h2>
+<p>A few rules appear again and again in reviews and in <code>AGENTS.md</code>. They explain why some features take more work than they first seem to.</p>
+<ul>
+  <li><strong>The worker is the only authority.</strong> The UI must not keep its own "optimistic" copy of the data that it changes before the worker agrees. This is why a new editing feature is usually built as an outliner operation in the worker plus a small UI part, not as UI code alone.</li>
+  <li><strong>One writer per graph.</strong> Two processes must never write the same graph. Features that touch graphs from outside the app go through the existing worker: the CLI talks to the worker process directly, and AI tools go through the app's API.</li>
+  <li><strong>Every change goes through outliner operations.</strong> APIs, the CLI and AI tools must not write raw database facts. This keeps validation, undo and sync rebase working for every source of change.</li>
+  <li><strong>Every cached view needs an exact refresh rule.</strong> If a feature adds a new kind of cached list to the screen, it also needs a rule saying which changes refresh it; otherwise the screen will show stale data.</li>
+  <li><strong>Fail fast instead of guessing.</strong> Invalid internal state should raise an error, not be hidden by a default value. Old compatibility paths are removed rather than extended.</li>
+  <li><strong>Database changes need care.</strong> New built-in properties go in <code>logseq.db.frontend.property/built-in-properties</code>; schema changes need a migration; changes to the sync server's own tables need an SQL migration in <code>deps/db-sync/worker/migrations/</code>.</li>
+  <li><strong>All visible text is translatable.</strong> UI text comes from the dictionaries in <code>src/resources/dicts/</code> (English in <code>en.edn</code>), following <code>docs/i18n-key-naming.md</code>.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="start">
+<h2>13. Where to start for common tasks</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>I want to…</th><th>Start reading</th></tr></thead>
+  <tbody>
+    <tr><td>Change how a block looks</td><td><code>src/main/frontend/components/block.cljs</code> and its CSS <code>block.css</code></td></tr>
+    <tr><td>Change what a key or editing command does</td><td><code>src/main/frontend/handler/editor.cljs</code>, <code>src/main/frontend/modules/shortcut/</code></td></tr>
+    <tr><td>Change the rules for moving, indenting or deleting blocks</td><td><code>deps/outliner/src/logseq/outliner/</code> (<code>op.cljs</code>, <code>core.cljs</code>)</td></tr>
+    <tr><td>Add a built-in property or class</td><td><code>deps/db/src/logseq/db/frontend/property.cljs</code>, <code>class.cljs</code>, and a migration in <code>src/main/frontend/worker/db/migrate.cljs</code></td></tr>
+    <tr><td>Add a new request the UI can send to the worker</td><td>A <code>def-thread-api</code> in <code>src/main/frontend/worker/handler/</code>, called with <code>state/&lt;invoke-db-worker</code></td></tr>
+    <tr><td>Understand why the screen did or did not refresh</td><td><code>src/main/frontend/worker/render_affected_keys.cljs</code>, <code>render_delta.cljs</code>, <code>src/main/frontend/db/subs.cljs</code></td></tr>
+    <tr><td>Fix a sync problem</td><td><code>src/main/frontend/worker/sync/</code> (client) and <code>deps/db-sync/src/logseq/db_sync/</code> (server); see <code>docs/sync/</code> and the ADRs in <code>docs/adr/</code></td></tr>
+    <tr><td>Work on search</td><td><code>src/main/frontend/worker/search.cljs</code>, <code>src/main/frontend/components/cmdk/</code></td></tr>
+    <tr><td>Change desktop-only behaviour</td><td><code>src/electron/electron/</code> (start with <code>core.cljs</code>)</td></tr>
+    <tr><td>Change phone-only behaviour</td><td><code>src/main/mobile/</code> (start with <code>core.cljs</code>)</td></tr>
+    <tr><td>Add a CLI command</td><td><code>cli/lib/command_registry.ml</code>, <code>cli/lib/cli_action.ml</code>; read <code>cli/AGENTS.md</code> first</td></tr>
+    <tr><td>Expose something to plugins</td><td><code>src/main/logseq/api.cljs</code> and <code>libs/</code></td></tr>
+    <tr><td>Add or change UI text</td><td><code>src/resources/dicts/en.edn</code> and <code>docs/i18n-key-naming.md</code></td></tr>
+  </tbody>
+</table>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="glossary">
+<h2>14. Glossary and acronyms</h2>
+<dl class="glossary">
+  <dt>Asset</dt><dd>A file attached to a note, such as an image or a PDF.</dd>
+  <dt>Backlinks (linked references)</dt><dd>The automatic list on a page of every block that links to it.</dd>
+  <dt>Block</dt><dd>One bullet in an outline, and the basic record in the database. Pages, tags and properties are special kinds of block.</dd>
+  <dt>Capacitor</dt><dd>A tool that packages a web app as a native iOS or Android app.</dd>
+  <dt>Checksum</dt><dd>A short fingerprint of data. If two copies have different checksums, they differ.</dd>
+  <dt>Class</dt><dd>A tag that defines a type, such as Task, including which properties its members have. Classes can extend other classes.</dd>
+  <dt>Client ops</dt><dd>Changes made on a device that are waiting to be sent to the sync server, kept in their own small database.</dd>
+  <dt>DataScript</dt><dd>An in-memory database that stores facts as <em>record, field, value</em> and answers Datalog queries.</dd>
+  <dt>Datalog</dt><dd>A query language that finds data by describing patterns of facts, for example "blocks whose tag is Task and whose status is not Done".</dd>
+  <dt>DB graph</dt><dd>A graph stored as a database. The model this code is built around.</dd>
+  <dt>DB worker</dt><dd>The background part of Logseq that owns a graph's data and applies every change.</dd>
+  <dt>db-worker-node</dt><dd>The DB worker running as a separate local server process, used by the desktop app and the CLI.</dd>
+  <dt>Durable Object</dt><dd>A Cloudflare feature: a small server object with its own storage that handles one request at a time. Logseq uses one per synced graph.</dd>
+  <dt>E2EE</dt><dd>End-to-end encryption: data is encrypted on your device, so the server cannot read it.</dd>
+  <dt>Electron</dt><dd>A framework for building desktop apps with web technology.</dd>
+  <dt>Entity</dt><dd>One record in the database, such as a block, page, tag or property, identified by a UUID.</dd>
+  <dt>File graph</dt><dd>The older model, where each page is a Markdown file. Can be imported into a DB graph.</dd>
+  <dt>Graph</dt><dd>One collection of notes; one notebook.</dd>
+  <dt>Journal</dt><dd>A page created automatically for each day.</dd>
+  <dt>Markdown mirror</dt><dd>An optional, readable Markdown copy of a DB graph, written by the worker.</dd>
+  <dt>MCP</dt><dd>Model Context Protocol: a standard way for AI assistants to use tools and data sources.</dd>
+  <dt>Migration</dt><dd>Code that upgrades stored data when the schema changes.</dd>
+  <dt>OPFS</dt><dd>Origin Private File System: private file storage that browsers give each website or web app.</dd>
+  <dt>Outliner operation</dt><dd>A meaningful change request, such as <code>:save-block</code> or <code>:move-blocks</code>. All changes are made through these.</dd>
+  <dt>Property</dt><dd>A named, typed field on a block, such as status or deadline.</dd>
+  <dt>Rebase</dt><dd>Re-applying your own unsent changes on top of changes from other devices you had not seen yet.</dd>
+  <dt>Render delta</dt><dd>The compact list of what changed, which the worker sends to the UI after each change.</dd>
+  <dt>Schema</dt><dd>The list of fields the database knows about and their types.</dd>
+  <dt><em>t</em></dt><dd>The sync server's change counter for a graph. Every accepted batch of changes moves it up by one.</dd>
+  <dt>Thread API</dt><dd>The set of named requests the UI can send to the worker, each declared with <code>def-thread-api</code>.</dd>
+  <dt>Transaction</dt><dd>A group of changes that are applied all together or not at all.</dd>
+  <dt>UUID</dt><dd>A long, random, permanent id given to every block, so links keep working when text changes.</dd>
+  <dt>Web Worker</dt><dd>A background thread a browser provides, so heavy work does not freeze the page.</dd>
+</dl>
+<h3>Acronyms and short names</h3>
+<p>Every acronym on this page, plus the short names you will meet in folder, file and function names.</p>
+<div class="table-wrap">
+<table id="acronyms">
+  <thead><tr><th>Acronym</th><th>Stands for</th><th>What it means here</th></tr></thead>
+  <tbody>
+    <tr><td>ADR</td><td>Architecture Decision Record</td><td>A short document recording one design decision and why; Logseq's are in <code>docs/adr/</code>.</td></tr>
+    <tr><td>AES</td><td>Advanced Encryption Standard</td><td>The cipher that encrypts a graph's content when end-to-end encryption is on.</td></tr>
+    <tr><td>AI</td><td>Artificial intelligence</td><td>Here: AI assistants that read or change a graph through MCP or an API.</td></tr>
+    <tr><td>API</td><td>Application programming interface</td><td>Calls one program offers another: the plugin API, the desktop local API and the sync server's web API.</td></tr>
+    <tr><td>AWS</td><td>Amazon Web Services</td><td>Amazon's cloud; Logseq uses its Cognito sign-in service through the AWS Amplify library.</td></tr>
+    <tr><td>CLI</td><td>Command-line interface</td><td>The <code>logseq</code> command, built from <code>cli/</code>.</td></tr>
+    <tr><td>CLJS</td><td>ClojureScript</td><td>The main language; files end in <code>.cljs</code>, or <code>.cljc</code> when shared with Clojure.</td></tr>
+    <tr><td>CSS</td><td>Cascading Style Sheets</td><td>The styling language of web pages; Logseq writes most of it with Tailwind.</td></tr>
+    <tr><td>D1, R2</td><td>Product names, not abbreviations</td><td>Cloudflare's hosted SQLite database (D1) and file storage (R2).</td></tr>
+    <tr><td>DO</td><td>Durable Object</td><td>A Cloudflare server object with its own storage; one per synced graph (<code>SyncDO</code>).</td></tr>
+    <tr><td>E2EE</td><td>End-to-end encryption</td><td>Data is encrypted on your device, so the server can't read it.</td></tr>
+    <tr><td>EDN</td><td>Extensible Data Notation</td><td>Clojure's text format for data, used for config (<code>deps.edn</code>, <code>shadow-cljs.edn</code>) and the translations in <code>src/resources/dicts/</code>.</td></tr>
+    <tr><td>FSRS</td><td>Free Spaced Repetition Scheduler</td><td>The algorithm that schedules flashcard reviews.</td></tr>
+    <tr><td>FTS5</td><td>Full-Text Search, version 5</td><td>SQLite's full-text index; the search database uses it with trigram matching.</td></tr>
+    <tr><td>HSX</td><td>A library name</td><td>The ClojureScript library for writing React components; it replaced Rum.</td></tr>
+    <tr><td>HTML, HTTP, HTTPS</td><td>HyperText Markup Language; HyperText Transfer Protocol (Secure)</td><td>The language of web pages, and the protocol for web requests; HTTPS is the encrypted form.</td></tr>
+    <tr><td>i18n</td><td>Internationalization (18 letters between i and n)</td><td>Making the UI translatable; texts live in <code>src/resources/dicts/</code>.</td></tr>
+    <tr><td>IPC</td><td>Inter-process communication</td><td>Messages between Electron's main process and a window.</td></tr>
+    <tr><td>JSON</td><td>JavaScript Object Notation</td><td>The common text format for data; sync messages are JSON.</td></tr>
+    <tr><td>JWT, JWKS</td><td>JSON Web Token; JSON Web Key Set</td><td>The signed sign-in token from Cognito, and the published keys that check its signature.</td></tr>
+    <tr><td>kvs</td><td>Key-value store</td><td>The single SQLite table where DataScript keeps its data, on devices and in each Durable Object.</td></tr>
+    <tr><td>ldb</td><td><code>logseq.db</code></td><td>The usual short alias for the <code>logseq.db</code> namespace in code.</td></tr>
+    <tr><td>MCP</td><td>Model Context Protocol</td><td>A standard way for AI assistants to use tools; the desktop app and the sync server both offer it.</td></tr>
+    <tr><td>OAuth</td><td>Open Authorization</td><td>The standard flow used to refresh Cognito sign-in tokens.</td></tr>
+    <tr><td>OPFS</td><td>Origin Private File System</td><td>The browser's private disk for one site; the worker keeps the SQLite files there.</td></tr>
+    <tr><td>PAT</td><td>Personal access token</td><td>A long-lived token a person creates so scripts can use the sync server's API.</td></tr>
+    <tr><td>PDF</td><td>Portable Document Format</td><td>Documents you can attach and annotate.</td></tr>
+    <tr><td>REST</td><td>Representational State Transfer</td><td>The style of the sync server's web API under <code>/api/v1</code>.</td></tr>
+    <tr><td>RSA</td><td>Rivest–Shamir–Adleman</td><td>A public-key cipher; each user has an RSA key pair used with encrypted graphs.</td></tr>
+    <tr><td>RTC</td><td>Real-time collaboration</td><td>An older name for sync that survives in some names, such as <code>src/main/frontend/handler/events/rtc.cljs</code>.</td></tr>
+    <tr><td>SAH</td><td>Sync access handle</td><td>The fast OPFS file handle behind sqlite-wasm's "opfs-sahpool" storage.</td></tr>
+    <tr><td>SCI</td><td>Small Clojure Interpreter</td><td>Runs small pieces of user-written code in queries and macros.</td></tr>
+    <tr><td>SDK</td><td>Software development kit</td><td>The plugin SDK, <code>@logseq/libs</code>, in <code>libs/</code>.</td></tr>
+    <tr><td>shui</td><td>A library name</td><td>Logseq's shared UI component library, in <code>deps/shui/</code>.</td></tr>
+    <tr><td>SQL</td><td>Structured Query Language</td><td>SQLite's query language; Logseq uses it for search and sync bookkeeping, not for notes.</td></tr>
+    <tr><td>SSE</td><td>Server-sent events</td><td>A one-way stream of events over HTTP; the desktop worker process pushes changes to the UI and the CLI with it.</td></tr>
+    <tr><td>tx</td><td>Transaction</td><td>A group of changes applied together; also the prefix of sync messages such as <code>tx/batch</code>.</td></tr>
+    <tr><td>UI</td><td>User interface</td><td>Everything you see and click.</td></tr>
+    <tr><td>URL</td><td>Uniform Resource Locator</td><td>A web address.</td></tr>
+    <tr><td>UUID</td><td>Universally unique identifier</td><td>The permanent id of every block and page.</td></tr>
+    <tr><td>VFS</td><td>Virtual file system</td><td>SQLite's storage layer; the browser uses the OPFS SAH pool VFS.</td></tr>
+    <tr><td>WAL</td><td>Write-ahead log</td><td>SQLite writes changes to a log first; the worker folds it back into the database when idle.</td></tr>
+    <tr><td>WASM</td><td>WebAssembly</td><td>Compiled code that browsers run fast; how SQLite runs in the browser.</td></tr>
+  </tbody>
+</table>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="more">
+<h2>15. Further reading</h2>
+<ul>
+  <li><code>docs/agent-guide/implemented/architecture/2026-08-24-logseq-runtime-and-engineering-guide.md</code> — the detailed engineering guide to runtimes, the worker daemon, sync, rendering, search and Graph View. Read this next if you are a developer.</li>
+  <li><code>docs/adr/</code> — architecture decision records: why sync, undo, encryption and rebase work the way they do.</li>
+  <li><code>docs/develop-logseq.md</code> and <code>docs/dev-practices.md</code> — setting up a development environment and the team's coding practices.</li>
+  <li><code>docs/cli/logseq-cli.md</code> — the command-line reference.</li>
+  <li><code>AGENTS.md</code> — repository rules for contributors, including tests and commit style.</li>
+  <li><code>CODEBASE_OVERVIEW.md</code> — an older, shorter overview. Parts of it describe earlier designs; for example, it mentions Rum, while the UI components now use React through HSX.</li>
+  <li>The README of each library in <code>deps/</code>.</li>
+</ul>
+</section>
+</main>
+</div>
+
+<script>
+  // Highlight the section currently in view in the table of contents.
+  // The page works without this script.
+  (function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('nav.toc a'));
+    if (!('IntersectionObserver' in window) || links.length === 0) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          links.forEach(function (a) { a.classList.remove('active'); });
+          var link = byId[entry.target.id];
+          if (link) link.classList.add('active');
+        }
+      });
+    }, { rootMargin: '-20% 0px -70% 0px' });
+    document.querySelectorAll('main section[id]').forEach(function (s) { observer.observe(s); });
+  })();
+</script>
+</body>
+</html>
